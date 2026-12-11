@@ -54,7 +54,7 @@
   $effect(() => {
     const cur = id;
     const seq = ++loadSeq;
-    image = null;
+    // image bleibt stehen, bis die neuen Daten da sind (die Karte bleibt so gemountet).
     imgError = false;
     zoom = fitState();
     if (viewedId !== cur) {
@@ -193,6 +193,8 @@
     return () => el.removeEventListener('wheel', onwheel);
   });
 
+  // Zeigt die Seitenleiste noch das vorige Bild? Dann sind die Bedienelemente gesperrt.
+  const stale = $derived(!!image && image.id !== id);
   const where = $derived(image ? [image.root, image.dir].filter(Boolean).join(' / ') : '');
 </script>
 
@@ -236,7 +238,7 @@
 
   {#if image}
     <section class="info" aria-label="Details" inert={!panelOpen}>
-      <div class="main">
+      <div class="main" inert={stale}>
         <h2>{image.name}</h2>
         {#if where}<p class="where">{where}</p>{/if}
         <div class="row">

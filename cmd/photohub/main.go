@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -53,7 +54,22 @@ func healthcheck(port int) int {
 	return 0
 }
 
+// checkTools prüft, ob die externen Programme (vips, vipsthumbnail, exiftool) aufrufbar sind.
+// Ohne sie bliebe die Bibliothek leer oder ohne Vorschau, ohne dass jemand merkt, warum.
+func checkTools(cfg config.Config, lookPath func(string) (string, error)) error {
+	for _, name := range []string{cfg.Vips, cfg.VipsThumbnail, cfg.ExifTool} {
+		if _, err := lookPath(name); err != nil {
+			return fmt.Errorf("Programm %q nicht gefunden (%v) – bitte installieren (libvips-tools, exiftool) "+
+				"oder den Pfad über PH_VIPS, PH_VIPSTHUMBNAIL bzw. PH_EXIFTOOL setzen", name, err)
+		}
+	}
+	return nil
+}
+
 func run(cfg config.Config) error {
+	if err := checkTools(cfg, exec.LookPath); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
 		return fmt.Errorf("Datenordner %s anlegen: %w – %s", cfg.DataDir, err, chownHint(cfg.DataDir))
 	}
@@ -81,6 +97,12 @@ func run(cfg config.Config) error {
 		Workers:   cfg.PreviewWorkers,
 	}
 	scanner.OnDone = queue.Wake
+	heic := &preview.HEICCache{Vips: cfg.Vips, Dir: filepath.Join(cfg.DataDir, "heic"), MaxBytes: cfg.HEICCacheBytes}
+	scanner.OnRemoved = func(id int64) {
+		if err := heic.Forget(id); err != nil {
+			log.Printf("HEIC-Ansichtsbild %d löschen fehlgeschlagen: %v", id, err)
+		}
+	}
 	go queue.Run(ctx)
 	scanTrigger := make(chan struct{}, 1)
 	go scan.Loop(ctx, scanner, cfg.ScanInterval, scanTrigger)
@@ -89,7 +111,7 @@ func run(cfg config.Config) error {
 		Addr: ":" + strconv.Itoa(cfg.Port),
 		Handler: api.NewRouter(api.Deps{
 			Auth: authSvc, DB: database, Scanner: scanner, ScanTrigger: scanTrigger, CacheDir: cfg.DataDir,
-			MediaRoot: cfg.MediaRoot,
+			MediaRoot: cfg.MediaRoot, HEIC: heic,
 			PreviewStats: func() api.PreviewStats {
 				p, d, f, err := database.PreviewCounts()
 				if err != nil {
@@ -99,8 +121,8 @@ func run(cfg config.Config) error {
 			},
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
-		// Anfragen hängen am Programm-Kontext: Beim Beenden enden Warte-Schleifen
-		// (z. B. HLS-Segmente) sofort statt bis zum Timeout zu blockieren.
+		// Anfragen hängen am Programm-Kontext: Beim Beenden brechen laufende Anfragen
+		// (z. B. eine HEIC-Umwandlung) sofort ab, statt bis zum Timeout zu blockieren.
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 	errc := make(chan error, 1)
@@ -137,7 +159,7 @@ func chownHint(dir string) string {
 
 // stopServer beendet den HTTP-Server: laufende Anfragen werden abgebrochen,
 // fertige Antworten bekommen bis zu grace Zeit. Danach werden übrige
-// Verbindungen getrennt – etwa Videostreams eines pausierten Players, dessen
+// Verbindungen getrennt – etwa Downloads, deren
 // Browser nicht mehr liest. Das ist beim Beenden gewollt und kein Fehler.
 func stopServer(srv *http.Server, cancelRequests context.CancelFunc, grace time.Duration) error {
 	cancelRequests()
@@ -145,7 +167,7 @@ func stopServer(srv *http.Server, cancelRequests context.CancelFunc, grace time.
 	defer cancel()
 	err := srv.Shutdown(shutCtx)
 	if errors.Is(err, context.DeadlineExceeded) {
-		log.Println("Offene Verbindungen (z. B. Videostreams) werden getrennt")
+		log.Println("Offene Verbindungen (z. B. Downloads) werden getrennt")
 		err = srv.Close()
 	}
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {

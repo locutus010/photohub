@@ -8,6 +8,7 @@ import (
 
 	"github.com/locutus010/photohub/internal/auth"
 	"github.com/locutus010/photohub/internal/db"
+	"github.com/locutus010/photohub/internal/preview"
 	"github.com/locutus010/photohub/internal/scan"
 	"github.com/locutus010/photohub/web"
 )
@@ -19,7 +20,8 @@ type Deps struct {
 	Scanner     *scan.Scanner
 	ScanTrigger chan<- struct{}
 	CacheDir    string // Wurzel der Vorschaudateien (PH_DATA_DIR)
-	MediaRoot   string // Wurzel der Videoordner (PH_MEDIA_ROOT)
+	MediaRoot   string // Wurzel der Bildordner (PH_MEDIA_ROOT)
+	HEIC        *preview.HEICCache
 
 	// Optional; nil = 0.
 	PreviewStats func() PreviewStats
@@ -46,7 +48,7 @@ func NewRouter(deps Deps) http.Handler {
 	protected := http.NewServeMux()
 	if deps.DB != nil {
 		registerLibraryRoutes(protected, deps)
-		registerPreviewRoutes(protected, deps)
+		registerImageRoutes(protected, deps)
 	}
 	mux.Handle("/api/", deps.Auth.Middleware(protected))
 	mux.Handle("/api", deps.Auth.Middleware(protected)) // sonst leitet ServeMux mit HTML-Text auf /api/ um

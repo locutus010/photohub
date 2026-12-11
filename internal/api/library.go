@@ -25,17 +25,34 @@ type PreviewStats struct {
 	Failed  int `json:"failed"`
 }
 
-// VideoDTO ist die JSON-Darstellung eines Bildes.
-// TODO(Task 6): umbenennen und um die EXIF-Felder erweitern.
-type VideoDTO struct {
+// GPSDTO sind die Aufnahmeposition; Alt ist null, wenn keine Höhe bekannt ist.
+type GPSDTO struct {
+	Lat float64  `json:"lat"`
+	Lon float64  `json:"lon"`
+	Alt *float64 `json:"alt"`
+}
+
+// ImageDTO ist die JSON-Darstellung eines Bildes.
+type ImageDTO struct {
 	ID           int64      `json:"id"`
 	Root         string     `json:"root"`
 	Dir          string     `json:"dir"`
 	Name         string     `json:"name"`
 	Size         int64      `json:"size"`
 	MTime        time.Time  `json:"mtime"`
+	Format       string     `json:"format"`
 	Width        int        `json:"width"`
 	Height       int        `json:"height"`
+	TakenRaw     string     `json:"takenRaw"`
+	Make         string     `json:"make"`
+	Model        string     `json:"model"`
+	Lens         string     `json:"lens"`
+	FNumber      float64    `json:"fNumber"`
+	ExposureTime float64    `json:"exposureTime"`
+	ISO          int        `json:"iso"`
+	FocalLength  float64    `json:"focalLength"`
+	Flash        *bool      `json:"flash"`
+	GPS          *GPSDTO    `json:"gps"`
 	Rating       int        `json:"rating"`
 	Favorite     bool       `json:"favorite"`
 	LastViewed   *time.Time `json:"lastViewed"`
@@ -44,14 +61,25 @@ type VideoDTO struct {
 	ExifError    string     `json:"exifError"`
 }
 
-func toDTO(v db.Image) VideoDTO {
+func toDTO(v db.Image) ImageDTO {
 	tags := v.Tags
 	if tags == nil {
 		tags = []string{}
 	}
-	return VideoDTO{
+	in := v.Info
+	var gps *GPSDTO
+	if in.HasGPS {
+		gps = &GPSDTO{Lat: in.Lat, Lon: in.Lon}
+		if in.HasAlt {
+			alt := in.Alt
+			gps.Alt = &alt
+		}
+	}
+	return ImageDTO{
 		ID: v.ID, Root: v.Root, Dir: v.Dir, Name: v.Name, Size: v.Size, MTime: v.MTime,
-		Width: v.Info.Width, Height: v.Info.Height,
+		Format: in.Format, Width: in.Width, Height: in.Height, TakenRaw: in.TakenRaw,
+		Make: in.Make, Model: in.Model, Lens: in.Lens, FNumber: in.FNumber, ExposureTime: in.ExposureTime,
+		ISO: in.ISO, FocalLength: in.FocalLength, Flash: in.Flash, GPS: gps,
 		Rating: v.Rating, Favorite: v.Favorite, LastViewed: v.LastViewed, Tags: tags,
 		PreviewState: v.PreviewState, ExifError: v.ExifError,
 	}
@@ -123,11 +151,12 @@ type scanResultDTO struct {
 func registerLibraryRoutes(protected *http.ServeMux, deps Deps) {
 	h := &libraryHandler{deps: deps}
 	protected.HandleFunc("GET /api/folders", h.folders)
-	protected.HandleFunc("GET /api/videos", h.list)
-	protected.HandleFunc("GET /api/videos/{id}", h.get)
-	protected.HandleFunc("PATCH /api/videos/{id}", h.patch)
-	protected.HandleFunc("PUT /api/videos/{id}/tags", h.setTags)
-	// TODO(Task 6): Fortschritts-Endpunkt (POST /api/videos/{id}/progress) entfällt; Ersatz: „angesehen“ über db.MarkViewed.
+	protected.HandleFunc("GET /api/images", h.list)
+	protected.HandleFunc("GET /api/images/ids", h.ids)
+	protected.HandleFunc("GET /api/images/{id}", h.get)
+	protected.HandleFunc("PATCH /api/images/{id}", h.patch)
+	protected.HandleFunc("PUT /api/images/{id}/tags", h.setTags)
+	protected.HandleFunc("POST /api/images/{id}/viewed", h.viewed)
 	protected.HandleFunc("GET /api/tags", h.tags)
 	protected.HandleFunc("GET /api/status", h.status)
 	protected.HandleFunc("POST /api/scan", h.scan)
@@ -144,8 +173,8 @@ func (h *libraryHandler) fail(w http.ResponseWriter, r *http.Request, err error)
 	writeError(w, http.StatusInternalServerError, "Interner Fehler")
 }
 
-// videoID liest die ID aus dem Pfad; ungültige IDs gelten als unbekannt (404).
-func videoID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+// imageID liest die ID aus dem Pfad; ungültige IDs gelten als unbekannt (404).
+func imageID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "Bild nicht gefunden")
@@ -172,23 +201,29 @@ func (h *libraryHandler) folders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, buildTree(counts))
 }
 
-func (h *libraryHandler) list(w http.ResponseWriter, r *http.Request) {
+// parseQuery liest die Filter- und Sortierparameter; mitPaging ergänzt offset und limit.
+func parseQuery(w http.ResponseWriter, r *http.Request, paging bool) (db.Query, bool) {
 	p := r.URL.Query()
 	q := db.Query{
 		Root: p.Get("root"), Dir: p.Get("dir"), Text: p.Get("q"), Tag: p.Get("tag"),
 		Favorite: p.Get("favorite") == "1", Recent: p.Get("recent") == "1",
-		Sort: p.Get("sort"), Limit: defaultLimit,
+		Sort: p.Get("sort"),
 	}
-	ints := []struct {
+	type intParam struct {
 		key string
 		dst *int
-	}{{"minRating", &q.MinRating}, {"offset", &q.Offset}, {"limit", &q.Limit}}
+	}
+	ints := []intParam{{"minRating", &q.MinRating}}
+	if paging {
+		q.Limit = defaultLimit
+		ints = append(ints, intParam{"offset", &q.Offset}, intParam{"limit", &q.Limit})
+	}
 	for _, f := range ints {
 		if s := p.Get(f.key); s != "" {
 			n, err := strconv.Atoi(s)
 			if err != nil {
 				writeError(w, http.StatusBadRequest, "Ungültiger Parameter "+f.key)
-				return
+				return q, false
 			}
 			*f.dst = n
 		}
@@ -196,35 +231,81 @@ func (h *libraryHandler) list(w http.ResponseWriter, r *http.Request) {
 	if q.Offset < 0 {
 		q.Offset = 0
 	}
+	if paging {
+		if q.Limit <= 0 {
+			q.Limit = defaultLimit
+		}
+		if q.Limit > maxLimit {
+			q.Limit = maxLimit
+		}
+	}
 	if q.Recent && q.Sort == "" {
 		q.Sort = "viewed" // „Zuletzt angesehen“: neueste zuerst
-	}
-	if q.Limit <= 0 {
-		q.Limit = defaultLimit
-	}
-	if q.Limit > maxLimit {
-		q.Limit = maxLimit
+		q.Desc = true
 	}
 	switch p.Get("order") {
 	case "desc":
 		q.Desc = true
 	case "asc":
+		q.Desc = false
 	default:
-		q.Desc = q.Sort == "viewed" // zuletzt gesehen zuerst
+		if q.Sort == "viewed" {
+			q.Desc = true // zuletzt gesehen zuerst
+		}
+	}
+	return q, true
+}
+
+func (h *libraryHandler) list(w http.ResponseWriter, r *http.Request) {
+	q, ok := parseQuery(w, r, true)
+	if !ok {
+		return
 	}
 	vs, total, err := h.deps.DB.ListImages(q)
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	items := make([]VideoDTO, len(vs))
+	items := make([]ImageDTO, len(vs))
 	for i, v := range vs {
 		items[i] = toDTO(v)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total})
 }
 
-func (h *libraryHandler) respondVideo(w http.ResponseWriter, r *http.Request, id int64) {
+func (h *libraryHandler) ids(w http.ResponseWriter, r *http.Request) {
+	q, ok := parseQuery(w, r, false)
+	if !ok {
+		return
+	}
+	ids, err := h.deps.DB.ListIDs(q)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if ids == nil {
+		ids = []int64{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ids": ids})
+}
+
+func (h *libraryHandler) viewed(w http.ResponseWriter, r *http.Request) {
+	id, ok := imageID(w, r)
+	if !ok {
+		return
+	}
+	if _, err := h.deps.DB.GetImage(id); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if err := h.deps.DB.MarkViewed(id, time.Now()); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *libraryHandler) respondImage(w http.ResponseWriter, r *http.Request, id int64) {
 	v, err := h.deps.DB.GetImage(id)
 	if err != nil {
 		h.fail(w, r, err)
@@ -234,13 +315,13 @@ func (h *libraryHandler) respondVideo(w http.ResponseWriter, r *http.Request, id
 }
 
 func (h *libraryHandler) get(w http.ResponseWriter, r *http.Request) {
-	if id, ok := videoID(w, r); ok {
-		h.respondVideo(w, r, id)
+	if id, ok := imageID(w, r); ok {
+		h.respondImage(w, r, id)
 	}
 }
 
 func (h *libraryHandler) patch(w http.ResponseWriter, r *http.Request) {
-	id, ok := videoID(w, r)
+	id, ok := imageID(w, r)
 	if !ok {
 		return
 	}
@@ -271,11 +352,11 @@ func (h *libraryHandler) patch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	h.respondVideo(w, r, id)
+	h.respondImage(w, r, id)
 }
 
 func (h *libraryHandler) setTags(w http.ResponseWriter, r *http.Request) {
-	id, ok := videoID(w, r)
+	id, ok := imageID(w, r)
 	if !ok {
 		return
 	}
@@ -289,7 +370,7 @@ func (h *libraryHandler) setTags(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	h.respondVideo(w, r, id)
+	h.respondImage(w, r, id)
 }
 
 func (h *libraryHandler) tags(w http.ResponseWriter, r *http.Request) {

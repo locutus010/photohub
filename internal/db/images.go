@@ -232,21 +232,27 @@ func (d *DB) MoveImage(id int64, root, rel string) error {
 // MarkMissingExcept markiert alle Bilder des Wurzelordners als fehlend, deren ID nicht
 // in seen steht, und liefert die Zahl der neu markierten.
 func (d *DB) MarkMissingExcept(root string, seen map[int64]bool) (int, error) {
+	ids, err := d.MarkMissingExceptIDs(root, seen)
+	return len(ids), err
+}
+
+// MarkMissingExceptIDs wie MarkMissingExcept, liefert aber die IDs der neu markierten Bilder.
+func (d *DB) MarkMissingExceptIDs(root string, seen map[int64]bool) ([]int64, error) {
 	tx, err := d.sql.Begin()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer tx.Rollback()
 	rows, err := tx.Query("SELECT id FROM images WHERE root = ? AND missing = 0", root)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	var ids []int64
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
-			return 0, err
+			return nil, err
 		}
 		if !seen[id] {
 			ids = append(ids, id)
@@ -254,14 +260,17 @@ func (d *DB) MarkMissingExcept(root string, seen map[int64]bool) (int, error) {
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return 0, err
+		return nil, err
 	}
 	for _, id := range ids {
 		if _, err := tx.Exec("UPDATE images SET missing = 1 WHERE id = ?", id); err != nil {
-			return 0, err
+			return nil, err
 		}
 	}
-	return len(ids), tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return ids, nil
 }
 
 // CountByRoot zählt die nicht fehlenden Bilder eines Wurzelordners.

@@ -343,3 +343,31 @@ func TestLoopCallsOnDoneAfterEachRun(t *testing.T) {
 	trigger <- struct{}{}
 	require.Eventually(t, func() bool { return n.Load() == 2 }, 10*time.Second, 20*time.Millisecond)
 }
+
+func TestOnRemovedCalledForNewlyMissing(t *testing.T) {
+	s, root := newScanner(t)
+	p := mk(t, root, "Fotos/a.jpg", media.TestImageOpts{})
+	mk(t, root, "Fotos/b.jpg", media.TestImageOpts{Width: 80, Height: 48})
+	run(t, s)
+	a, _, _ := s.DB.ImageByPath("Fotos", "a.jpg")
+	var got []int64
+	s.OnRemoved = func(id int64) { got = append(got, id) }
+	require.NoError(t, os.Remove(p))
+	run(t, s)
+	assert.Equal(t, []int64{a.ID}, got)
+	run(t, s)
+	assert.Equal(t, []int64{a.ID}, got, "bereits fehlende Bilder nicht erneut melden")
+}
+
+func TestOnRemovedNotCalledForMove(t *testing.T) {
+	s, root := newScanner(t)
+	p := mk(t, root, "Fotos/a.jpg", media.TestImageOpts{})
+	mk(t, root, "Fotos/b.jpg", media.TestImageOpts{Width: 80, Height: 48})
+	run(t, s)
+	called := 0
+	s.OnRemoved = func(int64) { called++ }
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "Reisen"), 0o755))
+	require.NoError(t, os.Rename(p, filepath.Join(root, "Reisen", "neu.jpg")))
+	run(t, s)
+	assert.Equal(t, 0, called)
+}

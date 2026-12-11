@@ -31,6 +31,9 @@ type Scanner struct {
 	// OnDone wird von Loop nach jedem Scanlauf aufgerufen (auch bei Fehler), z. B. um die
 	// Vorschau-Warteschlange zu wecken. Optional.
 	OnDone func()
+	// OnRemoved wird für Bilder aufgerufen, die ein Lauf neu als fehlend markiert hat (nicht
+	// für verschobene), z. B. um deren HEIC-Ansichtsbild zu löschen. Optional.
+	OnRemoved func(id int64)
 
 	mu       sync.Mutex
 	running  bool
@@ -234,6 +237,7 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 
 	// Phase 2: Verschwundenes als fehlend markieren (außer bei leerem Wurzelordner).
 	marked := 0
+	var newlyMissing []int64
 	for _, root := range roots {
 		if found[root] == 0 {
 			n, err := s.DB.CountByRoot(root)
@@ -246,13 +250,16 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 				continue
 			}
 		}
-		n, err := s.DB.MarkMissingExcept(root, seen[root])
+		ids, err := s.DB.MarkMissingExceptIDs(root, seen[root])
 		if err != nil {
 			return res, fmt.Errorf("Datenbank: %w", err)
 		}
-		marked += n
+		marked += len(ids)
+		newlyMissing = append(newlyMissing, ids...)
 	}
 	sort.Strings(res.SkippedRoots)
+
+	moved := map[int64]bool{}
 
 	// Phase 3: neue Pfade; erst jetzt sind verschobene Bilder als fehlend bekannt.
 	for _, f := range fresh {
@@ -268,6 +275,7 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 				}
 				log.Info("Bild verschoben", "von", old.Root+"/"+old.RelPath, "nach", f.root+"/"+f.rel)
 				res.Moved++
+				moved[old.ID] = true
 				if !alreadyMissing[old.ID] {
 					marked-- // in diesem Lauf als fehlend markiert und gleich wieder gefunden
 				}
@@ -282,6 +290,13 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 		res.Added++
 	}
 	res.Missing = marked
+	if s.OnRemoved != nil {
+		for _, id := range newlyMissing {
+			if !moved[id] {
+				s.OnRemoved(id)
+			}
+		}
+	}
 	log.Info("Scan abgeschlossen", "neu", res.Added, "geändert", res.Updated, "verschoben", res.Moved,
 		"fehlend", res.Missing, "fehler", res.Errors, "übersprungen", res.SkippedRoots)
 	return res, nil

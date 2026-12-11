@@ -9,3 +9,8 @@ export function neighbor(
   if (dir === 1 && total > items.length) return { needMore: true };
   return { edge: true };
 }
+
+/** Das Bild fehlt in der geladenen Liste, es gibt aber noch weitere Einträge (Aufruf per Adresse tief in der Liste). */
+export function needsMoreToFind(items: { id: number }[], total: number, id: number): boolean {
+  return total > items.length && !items.some((it) => it.id === id);
+}

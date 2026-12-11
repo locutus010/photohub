@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { neighbor } from './navigation';
+import { neighbor, needsMoreToFind } from './navigation';
 
 const items = [{ id: 10 }, { id: 20 }, { id: 30 }];
 
@@ -18,4 +18,11 @@ describe('neighbor', () => {
   it('unbekannte ID', () => {
     expect(neighbor(items, 3, 99, 1)).toEqual({ edge: true });
   });
+});
+
+describe('needsMoreToFind', () => {
+  const items = [{ id: 1 }, { id: 2 }];
+  it('lädt nach, wenn das Bild fehlt und es mehr gibt', () => expect(needsMoreToFind(items, 10, 9)).toBe(true));
+  it('nicht, wenn das Bild geladen ist', () => expect(needsMoreToFind(items, 10, 2)).toBe(false));
+  it('nicht, wenn alles geladen ist', () => expect(needsMoreToFind(items, 2, 9)).toBe(false));
 });

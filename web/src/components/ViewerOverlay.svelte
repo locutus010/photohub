@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import { fileUrl, getImage, markViewed, patchImage, putTags, type ImageDTO } from '../lib/api';
-  import { neighbor } from '../lib/navigation';
+  import { neighbor, needsMoreToFind } from '../lib/navigation';
   import { navigate } from '../lib/route';
   import { optimisticField } from '../lib/optimistic';
   import { showToast } from '../lib/toast';
@@ -90,6 +90,11 @@
   });
 
   const index = $derived(items.findIndex((it) => it.id === id));
+
+  // Per Adresse geöffnet und noch nicht geladen: nachladen, bis das Bild in der Liste steht.
+  $effect(() => {
+    if (needsMoreToFind(items, total, id)) loadMore().catch(() => { /* Fehler zeigt die Galerie */ });
+  });
 
   let busy = false;
   async function go(dir: 1 | -1) {

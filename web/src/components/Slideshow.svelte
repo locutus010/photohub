@@ -102,7 +102,10 @@
     root?.focus();
     root?.requestFullscreen?.().catch(() => { /* Vollbild verweigert: Anzeige im Fenster */ });
     (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } })
-      .wakeLock?.request('screen').then((l) => (wake = l), () => {});
+      .wakeLock?.request('screen').then((l) => {
+        if (ended) l.release().catch(() => {}); // Diashow endete, bevor die Sperre bewilligt war
+        else wake = l;
+      }, () => {});
     wakeBar();
   });
   onDestroy(() => {

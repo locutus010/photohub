@@ -1,0 +1,298 @@
+<script lang="ts">
+  import { onDestroy, onMount, tick } from 'svelte';
+  import { fileUrl, getImage, markViewed, patchImage, putTags, type ImageDTO } from '../lib/api';
+  import { neighbor } from '../lib/navigation';
+  import { navigate } from '../lib/route';
+  import { optimisticField } from '../lib/optimistic';
+  import { showToast } from '../lib/toast';
+  import { fitState, pan, toggleZoom, wheel, type ZoomState } from '../lib/zoom';
+  import Stars from './Stars.svelte';
+  import FavoriteButton from './FavoriteButton.svelte';
+  import TagEditor from './TagEditor.svelte';
+  import ExifDetails from './ExifDetails.svelte';
+
+  let { id, items, total, loadMore, onclose, onslideshow }: {
+    id: number;
+    items: { id: number }[];
+    total: number;
+    loadMore: () => Promise<void>;
+    onclose: () => void;
+    /** Leertaste: Diashow ab diesem Bild. */
+    onslideshow?: (startId: number) => void;
+  } = $props();
+
+  let image = $state<ImageDTO | null>(null);
+  let imgError = $state(false);
+  // Seitenleiste mit Bewertung, Tags und Details; der Zustand bleibt über Bilder hinweg erhalten.
+  const PANEL_KEY = 'ph.viewerPanel';
+  let panelOpen = $state(localStorage.getItem(PANEL_KEY) === '1');
+  function togglePanel() {
+    panelOpen = !panelOpen;
+    localStorage.setItem(PANEL_KEY, panelOpen ? '1' : '0');
+  }
+  let dialog = $state<HTMLElement>();
+  let stage = $state<HTMLElement>();
+  let img = $state<HTMLImageElement>();
+
+  let rating = $state(0);
+  let favorite = $state(false);
+  let tags = $state<string[]>([]);
+
+  const opener = document.activeElement as HTMLElement | null;
+  let destroyed = false;
+
+  const failed = () => showToast('Änderung konnte nicht gespeichert werden.');
+  // Je Bild neu, damit der Zustand einer laufenden Änderung nicht auf das nächste Bild übergeht.
+  const setRating = $derived(optimisticField(() => rating, (v) => (rating = v), (v) => patchImage(id, { rating: v }), failed));
+  const setFavorite = $derived(optimisticField(() => favorite, (v) => (favorite = v), (v) => patchImage(id, { favorite: v }), failed));
+  const setTags = $derived(optimisticField(() => tags, (v) => (tags = v), (v) => putTags(id, v), failed));
+
+  // Beim Öffnen eines Bildes: Daten laden, einmal als angesehen melden.
+  let viewedId: number | null = null;
+  let loadSeq = 0;
+  $effect(() => {
+    const cur = id;
+    const seq = ++loadSeq;
+    image = null;
+    imgError = false;
+    zoom = fitState();
+    if (viewedId !== cur) {
+      viewedId = cur;
+      markViewed(cur).catch(() => { /* nicht kritisch */ });
+    }
+    getImage(cur).then((v) => {
+      if (destroyed || seq !== loadSeq) return;
+      image = v;
+      rating = v.rating;
+      favorite = v.favorite;
+      tags = v.tags ?? [];
+    }).catch(() => { /* Bild bleibt sichtbar, Seitenleiste bleibt leer */ });
+  });
+
+  // Die direkten Nachbarn werden vorab geladen.
+  const preloaded: HTMLImageElement[] = [];
+  $effect(() => {
+    preloaded.length = 0;
+    for (const dir of [1, -1] as const) {
+      const n = neighbor(items, total, id, dir);
+      if ('id' in n) {
+        const p = new Image();
+        p.src = fileUrl(n.id);
+        preloaded.push(p);
+      }
+    }
+  });
+
+  const index = $derived(items.findIndex((it) => it.id === id));
+
+  let busy = false;
+  async function go(dir: 1 | -1) {
+    if (busy) return;
+    busy = true;
+    try {
+      let n = neighbor(items, total, id, dir);
+      if ('needMore' in n) {
+        await loadMore();
+        await tick();
+        n = neighbor(items, total, id, dir);
+      }
+      // Ersetzen statt anfügen: „Zurück“ führt aus der Ansicht, nicht zum vorigen Bild.
+      if ('id' in n && !destroyed) navigate({ image: n.id }, true);
+    } finally {
+      busy = false;
+    }
+  }
+  const hasPrev = $derived('id' in neighbor(items, total, id, -1));
+  const hasNext = $derived.by(() => !('edge' in neighbor(items, total, id, 1)));
+
+  onMount(() => dialog?.focus());
+  onDestroy(() => {
+    destroyed = true;
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+  });
+
+  function isTyping(t: EventTarget | null): boolean {
+    return t instanceof HTMLElement && !!t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+    switch (e.key) {
+      case 'Escape':
+        if (document.fullscreenElement) return; // der Browser verlässt den Vollbildmodus selbst
+        if (panelOpen) togglePanel();
+        else onclose();
+        break;
+      case 'i':
+      case 'I':
+        togglePanel();
+        break;
+      case 'ArrowLeft':
+        go(-1);
+        break;
+      case 'ArrowRight':
+        go(1);
+        break;
+      case 'f':
+      case 'F':
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        else dialog?.requestFullscreen().catch(() => {});
+        break;
+      case ' ':
+        if (e.target instanceof HTMLButtonElement) return; // Leertaste löst den Knopf aus
+        onslideshow?.(id);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+  }
+
+  // --- Zoom und Verschieben ---
+  let zoom = $state<ZoomState>(fitState());
+  const natural = () => ({ w: img?.naturalWidth || 1, h: img?.naturalHeight || 1 });
+  const fitted = () => ({ w: img?.clientWidth || 1, h: img?.clientHeight || 1 });
+  const viewport = () => ({ w: stage?.clientWidth || 1, h: stage?.clientHeight || 1 });
+  /** Zeigerposition relativ zur Mitte der Bühne. */
+  function rel(e: { clientX: number; clientY: number }) {
+    const r = stage!.getBoundingClientRect();
+    return { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - r.height / 2 };
+  }
+  const clamp = (z: ZoomState) => pan(z, 0, 0, natural(), fitted(), viewport());
+
+  let drag: { x: number; y: number; moved: number } | null = null;
+  function onpointerdown(e: PointerEvent) {
+    if (e.button !== 0 || imgError) return;
+    drag = { x: e.clientX, y: e.clientY, moved: 0 };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+  function onpointermove(e: PointerEvent) {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    drag.moved += Math.abs(dx) + Math.abs(dy);
+    if (zoom.scale > 1 && drag.moved > 3) zoom = pan(zoom, dx, dy, natural(), fitted(), viewport());
+  }
+  function onpointerup(e: PointerEvent) {
+    const d = drag;
+    drag = null;
+    if (d && d.moved <= 3) zoom = clamp(toggleZoom(zoom, natural(), fitted(), rel(e)));
+  }
+
+  // Das Mausrad muss die Seite anhalten können, daher nicht passiv.
+  $effect(() => {
+    const el = stage;
+    if (!el) return;
+    const onwheel = (e: WheelEvent) => {
+      e.preventDefault();
+      zoom = clamp(wheel(zoom, e.deltaY, rel(e), natural(), fitted()));
+    };
+    el.addEventListener('wheel', onwheel, { passive: false });
+    return () => el.removeEventListener('wheel', onwheel);
+  });
+
+  const where = $derived(image ? [image.root, image.dir].filter(Boolean).join(' / ') : '');
+</script>
+
+<svelte:window {onkeydown} />
+
+<div bind:this={dialog} class="overlay" class:panel-open={panelOpen && !!image} tabindex="-1" role="dialog" aria-modal="true" aria-label={image?.name ?? 'Bild'}>
+  <button type="button" class="close" onclick={onclose} aria-label="Schließen (Esc)">
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+  </button>
+  {#if image}
+    <button type="button" class="close details" onclick={togglePanel} aria-pressed={panelOpen}
+      aria-label="Details, Bewertung und Tags (i)" title="Details, Bewertung und Tags (i)">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+        <path d="M3.5 12.6V4.5a1 1 0 0 1 1-1h8.1l8 8a1.4 1.4 0 0 1 0 2l-7.1 7.1a1.4 1.4 0 0 1-2 0z" /><circle cx="8.2" cy="8.2" r="1.4" />
+      </svg>
+    </button>
+  {/if}
+  {#if index >= 0}<p class="counter" aria-live="polite">{index + 1} / {total}</p>{/if}
+
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div bind:this={stage} class="stage" class:zoomed={zoom.scale > 1}
+    {onpointerdown} {onpointermove} {onpointerup} onpointercancel={() => (drag = null)}>
+    {#if imgError}
+      <p class="err" role="alert">Bild konnte nicht geladen werden</p>
+    {:else}
+      {#key id}
+        <!-- Die Ausrichtung aus den EXIF-Daten wendet der Browser selbst an. -->
+        <img bind:this={img} src={fileUrl(id)} alt={image?.name ?? ''} draggable="false"
+          style:transform={`translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`}
+          onerror={() => (imgError = true)} />
+      {/key}
+    {/if}
+  </div>
+
+  <button type="button" class="nav prev" onclick={() => go(-1)} disabled={!hasPrev} aria-label="Vorheriges Bild (←)">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+  </button>
+  <button type="button" class="nav next" onclick={() => go(1)} disabled={!hasNext} aria-label="Nächstes Bild (→)">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+  </button>
+
+  {#if image}
+    <section class="info" aria-label="Details" inert={!panelOpen}>
+      <div class="main">
+        <h2>{image.name}</h2>
+        {#if where}<p class="where">{where}</p>{/if}
+        <div class="row">
+          <Stars value={rating} onchange={setRating} />
+          <FavoriteButton value={favorite} onchange={setFavorite} />
+        </div>
+        <TagEditor value={tags} onchange={setTags} />
+      </div>
+      <ExifDetails {image} />
+      <!-- TODO(Task 9): MapView -->
+    </section>
+  {/if}
+</div>
+
+<style>
+  .overlay:focus { outline: none; }
+  .overlay { position: fixed; inset: 0; z-index: 40; overflow: hidden; background: #000;
+    animation: in 0.16s ease-out; --panel: min(400px, 100vw); }
+  @keyframes in { from { opacity: 0; } }
+  .close { position: fixed; top: 12px; right: 16px; z-index: 3; display: grid; place-items: center;
+    width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--text-dim); }
+  .close:hover { color: var(--text); border-color: var(--text-faint); }
+  .details { right: auto; left: 16px; }
+  .details[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); }
+  .close svg, .nav svg { stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+  .counter { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); z-index: 3; margin: 0;
+    font-size: 13px; color: var(--text-dim); font-variant-numeric: tabular-nums; pointer-events: none; }
+  /* Die Bühne füllt das ganze Fenster; das Bild wird eingepasst. Ist die Seitenleiste offen, rückt es zur Seite. */
+  .stage { position: absolute; inset: 0; display: grid; place-items: center; background: #000; overflow: hidden;
+    cursor: zoom-in; touch-action: none; transition: right 0.18s ease-out; }
+  .stage.zoomed { cursor: grab; }
+  .stage.zoomed:active { cursor: grabbing; }
+  .panel-open .stage { right: var(--panel); }
+  img { max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+  .err { margin: 0; padding: 8px 14px; border-radius: var(--radius); background: var(--surface-hi);
+    border: 1px solid var(--line); color: var(--danger); }
+  .nav { position: absolute; top: 50%; z-index: 2; display: grid; place-items: center; width: 40px; height: 56px;
+    margin-top: -28px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+    color: var(--text-dim); opacity: 0.75; transition: right 0.18s ease-out; }
+  .nav:hover:not(:disabled) { color: var(--text); opacity: 1; }
+  .nav:disabled { opacity: 0.25; cursor: default; }
+  .prev { left: 12px; }
+  .next { right: 12px; }
+  .panel-open .next { right: calc(var(--panel) + 12px); }
+  .info { position: absolute; top: 0; right: 0; bottom: 0; z-index: 2; width: var(--panel); overflow-y: auto;
+    display: grid; grid-template-columns: 1fr; gap: 20px; align-content: start; padding: 64px 20px 24px;
+    background: var(--surface); border-left: 1px solid var(--line);
+    transform: translateX(100%); transition: transform 0.18s ease-out; }
+  .panel-open .info { transform: none; }
+  .main { min-width: 0; display: grid; gap: 8px; align-content: start; }
+  h2 { margin: 0; font-size: 19px; font-weight: 400; overflow-wrap: anywhere; }
+  .where { margin: -6px 0 0; color: var(--text-faint); font-size: 13px; overflow-wrap: anywhere; }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  @media (max-width: 760px) {
+    /* Schmal: die Leiste liegt über dem Bild statt es zu verschieben. */
+    .panel-open .stage { right: 0; }
+    .panel-open .next { right: 12px; }
+    .info { padding: 64px 14px 24px; }
+  }
+</style>

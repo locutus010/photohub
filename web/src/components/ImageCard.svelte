@@ -64,6 +64,7 @@
   .over { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 8px 6px; opacity: 0; transition: opacity 0.12s;
     background: linear-gradient(to top, rgb(12 14 17 / 0.88), transparent); pointer-events: none; }
   .card:hover .over, .card:focus-within .over { opacity: 1; pointer-events: auto; }
+  @media (hover: none) { .over { opacity: 1; pointer-events: auto; } }
   h3 { margin: 0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
 </style>

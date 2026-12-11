@@ -36,15 +36,24 @@
     }
   }
 
+  // Wurde das Bild aus der Galerie geöffnet, führt Schließen per Verlauf zurück (wie „Zurück“);
+  // bei direkt aufgerufener Adresse wird der Eintrag ersetzt, statt die Seite zu verlassen.
   // Schließt eine Bildansicht, meldet die Galerie das Bild zum Aktualisieren.
+  let openedInApp = false;
   let lastImage: number | null = $route.image;
   $effect(() => {
     const v = $route.image;
+    if (v !== null && lastImage === null) openedInApp = true;
+    if (v === null) openedInApp = false;
     if (lastImage !== null && v !== lastImage) gallery?.imageClosed(lastImage);
     lastImage = v;
   });
+  function closeImage() {
+    if (openedInApp) history.back();
+    else navigate({ image: null }, true);
+  }
 
-  function onslideshow() {
+  function onslideshow(_startId?: number) {
     // TODO(Task 10): Diashow starten
   }
 
@@ -63,7 +72,7 @@
   </header>
   <aside><Sidebar {folders} error={folderError} /></aside>
   <main>
-    <Gallery bind:this={gallery} {onslideshow} />
+    <Gallery bind:this={gallery} {onslideshow} onclose={closeImage} />
   </main>
 </div>
 

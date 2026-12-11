@@ -7,6 +7,7 @@
   import { toast } from '../lib/toast';
   import Toolbar from './Toolbar.svelte';
   import ImageCard from './ImageCard.svelte';
+  import ViewerOverlay from './ViewerOverlay.svelte';
 
   // Der Schlüssel ignoriert `image`, damit das Öffnen eines Bildes die Liste nicht verwirft.
   const keyOf = (r: RouteState) => routeToUrl({ ...r, image: null });
@@ -23,7 +24,11 @@
   };
 
   const gallery = createGallery(queryFor($route));
-  let { onslideshow }: { onslideshow?: () => void } = $props();
+  let { onslideshow, onclose }: {
+    onslideshow?: (startId?: number) => void;
+    /** Schließt die Bildansicht (Layout entscheidet, ob per Verlauf oder durch Ersetzen). */
+    onclose: () => void;
+  } = $props();
   let toolbar = $state<Toolbar>();
 
   /** Der Bestand hat sich geändert (Scan beendet): geladene Einträge still neu laden. */
@@ -157,7 +162,9 @@
       <ImageCard image={g.items[b.index]} width={b.width} height={b.height} x={b.x} y={b.y} />
     {/each}
   </div>
-  <!-- TODO(Task 8): ViewerOverlay für $route.image -->
+  {#if $route.image !== null}
+    <ViewerOverlay id={$route.image} items={g.items} total={g.total} loadMore={gallery.loadMore} {onclose} {onslideshow} />
+  {/if}
   {#if settled && !g.loading && !g.error && g.items.length === 0}
     <p class="msg">Keine Bilder gefunden. Passe Suche oder Filter an.</p>
   {/if}

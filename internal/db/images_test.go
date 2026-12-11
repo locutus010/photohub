@@ -19,92 +19,96 @@ func openTest(t *testing.T) *DB {
 	return d
 }
 
-func newVideo(root, rel, fp string) *Video {
-	return &Video{
+func boolPtr(b bool) *bool { return &b }
+
+func newImage(root, rel, fp string) *Image {
+	return &Image{
 		Root: root, RelPath: rel, Size: 1234, MTime: time.Unix(1700000000, 123456789), Fingerprint: fp,
-		Info: media.VideoInfo{Duration: 12.5, Width: 3840, Height: 2160, VideoCodec: "hevc", AudioCodec: "aac",
-			Container: "matroska", Bitrate: 9000000, PixFmt: "yuv420p10le", ColorTransfer: "smpte2084",
-			ColorPrimaries: "bt2020", HDR: media.HDR10, Interlaced: true},
+		Info: media.Info{Format: "jpeg", Width: 4000, Height: 3000, Orientation: 6,
+			TakenRaw: "2024-08-14T18:32:05+02:00", Taken: time.Date(2024, 8, 14, 18, 32, 5, 0, time.UTC),
+			Make: "Canon", Model: "EOS R6", Lens: "RF 24-70mm", FNumber: 2.8, ExposureTime: 0.004,
+			FocalLength: 35, ISO: 400, Flash: boolPtr(true),
+			HasGPS: true, Lat: 48.1371, Lon: 11.5754, Alt: 519.5, HasAlt: true},
 	}
 }
 
 func TestInsertAndFindByPath(t *testing.T) {
 	d := openTest(t)
-	v := newVideo("Filme", "Urlaub/a b#1.mkv", "fp1")
-	require.NoError(t, d.InsertVideo(v))
+	v := newImage("Filme", "Urlaub/a b#1.jpg", "fp1")
+	require.NoError(t, d.InsertImage(v))
 	require.NotZero(t, v.ID)
 
-	got, ok, err := d.VideoByPath("Filme", "Urlaub/a b#1.mkv")
+	got, ok, err := d.ImageByPath("Filme", "Urlaub/a b#1.jpg")
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, v.ID, got.ID)
 	require.Equal(t, "Urlaub", got.Dir)
-	require.Equal(t, "a b#1.mkv", got.Name)
+	require.Equal(t, "a b#1.jpg", got.Name)
 	require.Equal(t, "pending", got.PreviewState)
 	require.Equal(t, v.Info, got.Info)
 	require.Equal(t, int64(1234), got.Size)
 	require.True(t, got.MTime.Equal(v.MTime))
 	require.Equal(t, "fp1", got.Fingerprint)
-	require.Nil(t, got.LastWatched)
+	require.Nil(t, got.LastViewed)
 
-	_, ok, err = d.VideoByPath("Filme", "gibt-es-nicht.mkv")
+	_, ok, err = d.ImageByPath("Filme", "gibt-es-nicht.jpg")
 	require.NoError(t, err)
 	require.False(t, ok)
 
-	top := newVideo("Filme", "top.mkv", "fp2")
-	require.NoError(t, d.InsertVideo(top))
+	top := newImage("Filme", "top.jpg", "fp2")
+	require.NoError(t, d.InsertImage(top))
 	require.Equal(t, "", top.Dir)
-	require.Equal(t, "top.mkv", top.Name)
+	require.Equal(t, "top.jpg", top.Name)
 }
 
 func TestMoveKeepsUserData(t *testing.T) {
 	d := openTest(t)
-	v := newVideo("Filme", "alt/x.mkv", "fp1")
-	require.NoError(t, d.InsertVideo(v))
-	_, err := d.sql.Exec("UPDATE videos SET rating = 4, missing = 1 WHERE id = ?", v.ID)
+	v := newImage("Filme", "alt/x.jpg", "fp1")
+	require.NoError(t, d.InsertImage(v))
+	_, err := d.sql.Exec("UPDATE images SET rating = 4, missing = 1 WHERE id = ?", v.ID)
 	require.NoError(t, err)
 
-	require.NoError(t, d.MoveVideo(v.ID, "Filme", "neu/y.mkv"))
-	got, ok, err := d.VideoByPath("Filme", "neu/y.mkv")
+	require.NoError(t, d.MoveImage(v.ID, "Filme", "neu/y.jpg"))
+	got, ok, err := d.ImageByPath("Filme", "neu/y.jpg")
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, v.ID, got.ID)
 	require.Equal(t, 4, got.Rating)
 	require.False(t, got.Missing)
 	require.Equal(t, "neu", got.Dir)
-	require.Equal(t, "y.mkv", got.Name)
+	require.Equal(t, "y.jpg", got.Name)
 
 	// Volltextindex folgt dem neuen Pfad.
 	var n int
-	require.NoError(t, d.sql.QueryRow("SELECT COUNT(*) FROM video_fts WHERE video_fts MATCH '\"y.mkv\"' AND rowid = ?", v.ID).Scan(&n))
+	require.NoError(t, d.sql.QueryRow("SELECT COUNT(*) FROM image_fts WHERE image_fts MATCH '\"y.jpg\"' AND rowid = ?", v.ID).Scan(&n))
 	require.Equal(t, 1, n)
-	require.NoError(t, d.sql.QueryRow("SELECT COUNT(*) FROM video_fts WHERE video_fts MATCH '\"x.mkv\"'").Scan(&n))
+	require.NoError(t, d.sql.QueryRow("SELECT COUNT(*) FROM image_fts WHERE image_fts MATCH '\"x.jpg\"'").Scan(&n))
 	require.Equal(t, 0, n)
 
-	require.ErrorIs(t, d.MoveVideo(9999, "Filme", "z.mkv"), ErrNotFound)
+	require.ErrorIs(t, d.MoveImage(9999, "Filme", "z.jpg"), ErrNotFound)
 }
 
 func TestMarkMissingExcept(t *testing.T) {
 	d := openTest(t)
 	var ids []int64
-	for _, rel := range []string{"a.mkv", "b.mkv", "c.mkv"} {
-		v := newVideo("Filme", rel, "fp-"+rel)
-		require.NoError(t, d.InsertVideo(v))
+	for _, rel := range []string{"a.jpg", "b.jpg", "c.jpg"} {
+		v := newImage("Filme", rel, "fp-"+rel)
+		require.NoError(t, d.InsertImage(v))
 		ids = append(ids, v.ID)
 	}
-	s := newVideo("Serien", "s.mkv", "fp-s")
-	require.NoError(t, d.InsertVideo(s))
+	s := newImage("Serien", "s.jpg", "fp-s")
+	require.NoError(t, d.InsertImage(s))
 
 	n, err := d.MarkMissingExcept("Filme", map[int64]bool{ids[0]: true})
 	require.NoError(t, err)
 	require.Equal(t, 2, n)
 
 	for i, want := range []bool{false, true, true} {
-		v, _, err := d.VideoByPath("Filme", []string{"a.mkv", "b.mkv", "c.mkv"}[i])
+		v, _, err := d.ImageByPath("Filme", []string{"a.jpg", "b.jpg", "c.jpg"}[i])
 		require.NoError(t, err)
 		require.Equal(t, want, v.Missing, ids[i])
 	}
-	got, _, err := d.VideoByPath("Serien", "s.mkv")
+	got, _, err := d.ImageByPath("Serien", "s.jpg")
 	require.NoError(t, err)
 	require.False(t, got.Missing)
 
@@ -120,8 +124,8 @@ func TestMarkMissingExcept(t *testing.T) {
 
 func TestMissingByFingerprint(t *testing.T) {
 	d := openTest(t)
-	v := newVideo("Filme", "a.mkv", "same")
-	require.NoError(t, d.InsertVideo(v))
+	v := newImage("Filme", "a.jpg", "same")
+	require.NoError(t, d.InsertImage(v))
 	_, ok, err := d.MissingByFingerprint("same")
 	require.NoError(t, err)
 	require.False(t, ok)
@@ -138,24 +142,24 @@ func TestMissingByFingerprint(t *testing.T) {
 
 func TestUpdateFileResetsPreview(t *testing.T) {
 	d := openTest(t)
-	v := newVideo("Filme", "a.mkv", "fp1")
-	require.NoError(t, d.InsertVideo(v))
-	_, err := d.sql.Exec("UPDATE videos SET preview_state = 'done' WHERE id = ?", v.ID)
+	v := newImage("Filme", "a.jpg", "fp1")
+	require.NoError(t, d.InsertImage(v))
+	_, err := d.sql.Exec("UPDATE images SET preview_state = 'done' WHERE id = ?", v.ID)
 	require.NoError(t, err)
 
-	info := media.VideoInfo{Duration: 99, Width: 1920, Height: 1080, VideoCodec: "h264"}
+	info := media.Info{Format: "png", Width: 1920, Height: 1080}
 	mt := time.Unix(1800000000, 0)
 	require.NoError(t, d.UpdateFile(v.ID, 77, mt, "fp2", info, "kaputt"))
-	got, _, err := d.VideoByPath("Filme", "a.mkv")
+	got, _, err := d.ImageByPath("Filme", "a.jpg")
 	require.NoError(t, err)
-	require.Equal(t, "failed", got.PreviewState, "Probe-Fehler: Vorschau gilt als fehlgeschlagen")
+	require.Equal(t, "failed", got.PreviewState, "EXIF-Fehler: Vorschau gilt als fehlgeschlagen")
 	require.Equal(t, int64(77), got.Size)
 	require.Equal(t, "fp2", got.Fingerprint)
 	require.Equal(t, info, got.Info)
-	require.Equal(t, "kaputt", got.ProbeError)
+	require.Equal(t, "kaputt", got.ExifError)
 	require.True(t, got.MTime.Equal(mt))
 	require.NoError(t, d.UpdateFile(v.ID, 78, mt, "fp3", info, ""))
-	got, _, err = d.VideoByPath("Filme", "a.mkv")
+	got, _, err = d.ImageByPath("Filme", "a.jpg")
 	require.NoError(t, err)
 	require.Equal(t, "pending", got.PreviewState)
 	require.Empty(t, got.PreviewError)
@@ -217,25 +221,25 @@ func TestSettings(t *testing.T) {
 
 func TestFTSTrigramAndReindex(t *testing.T) {
 	d := openTest(t)
-	v := newVideo("Filme", "Urlaub/Strandtag.mkv", "fp1")
-	require.NoError(t, d.InsertVideo(v))
+	v := newImage("Filme", "Urlaub/Strandtag.jpg", "fp1")
+	require.NoError(t, d.InsertImage(v))
 	var n int
-	require.NoError(t, d.sql.QueryRow(`SELECT COUNT(*) FROM video_fts WHERE video_fts MATCH 'randta'`).Scan(&n))
+	require.NoError(t, d.sql.QueryRow(`SELECT COUNT(*) FROM image_fts WHERE image_fts MATCH 'randta'`).Scan(&n))
 	require.Equal(t, 1, n)
 
-	// reindex übernimmt Tags aus video_tags.
+	// reindex übernimmt Tags aus image_tags.
 	_, err := d.sql.Exec("INSERT INTO tags (name) VALUES ('Familie')")
 	require.NoError(t, err)
-	_, err = d.sql.Exec("INSERT INTO video_tags (video_id, tag_id) VALUES (?, 1)", v.ID)
+	_, err = d.sql.Exec("INSERT INTO image_tags (image_id, tag_id) VALUES (?, 1)", v.ID)
 	require.NoError(t, err)
 	tx, err := d.sql.Begin()
 	require.NoError(t, err)
 	require.NoError(t, reindex(tx, v.ID))
 	require.NoError(t, tx.Commit())
-	require.NoError(t, d.sql.QueryRow(`SELECT COUNT(*) FROM video_fts WHERE tags MATCH 'amili'`).Scan(&n))
+	require.NoError(t, d.sql.QueryRow(`SELECT COUNT(*) FROM image_fts WHERE tags MATCH 'amili'`).Scan(&n))
 	require.Equal(t, 1, n)
 
-	got, _, err := d.VideoByPath("Filme", "Urlaub/Strandtag.mkv")
+	got, _, err := d.ImageByPath("Filme", "Urlaub/Strandtag.jpg")
 	require.NoError(t, err)
 	require.Equal(t, []string{"Familie"}, got.Tags)
 }
@@ -244,18 +248,18 @@ func TestReopenKeepsData(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "r.db")
 	d, err := Open(p)
 	require.NoError(t, err)
-	require.NoError(t, d.InsertVideo(newVideo("Filme", "a.mkv", "fp")))
+	require.NoError(t, d.InsertImage(newImage("Filme", "a.jpg", "fp")))
 	require.NoError(t, d.Close())
 
 	d, err = Open(p)
 	require.NoError(t, err)
 	defer d.Close()
-	_, ok, err := d.VideoByPath("Filme", "a.mkv")
+	_, ok, err := d.ImageByPath("Filme", "a.jpg")
 	require.NoError(t, err)
 	require.True(t, ok)
 	var ver int
 	require.NoError(t, d.sql.QueryRow("PRAGMA user_version").Scan(&ver))
-	require.Equal(t, 2, ver)
+	require.Equal(t, 1, ver)
 	var fk, bt int
 	require.NoError(t, d.sql.QueryRow("PRAGMA foreign_keys").Scan(&fk))
 	require.NoError(t, d.sql.QueryRow("PRAGMA busy_timeout").Scan(&bt))
@@ -267,8 +271,8 @@ func TestConcurrentWriters(t *testing.T) {
 	d := openTest(t)
 	var ids []int64
 	for i := 0; i < 50; i++ {
-		v := newVideo("Filme", fmt.Sprintf("v%d.mkv", i), fmt.Sprintf("fp%d", i))
-		require.NoError(t, d.InsertVideo(v))
+		v := newImage("Filme", fmt.Sprintf("v%d.jpg", i), fmt.Sprintf("fp%d", i))
+		require.NoError(t, d.InsertImage(v))
 		ids = append(ids, v.ID)
 	}
 	deadline := time.Now().Add(1500 * time.Millisecond)
@@ -287,7 +291,7 @@ func TestConcurrentWriters(t *testing.T) {
 	run(func(int) error { _, err := d.MarkMissingExcept("Filme", map[int64]bool{ids[0]: true}); return err })
 	run(func(i int) error { return d.SetSetting("k", fmt.Sprint(i)) })
 	run(func(i int) error {
-		return d.UpdateFile(ids[1], int64(i), time.Unix(int64(i), 0), "x", media.VideoInfo{}, "")
+		return d.UpdateFile(ids[1], int64(i), time.Unix(int64(i), 0), "x", media.Info{}, "")
 	})
 	for i := 0; i < 3; i++ {
 		require.NoError(t, <-errs)
@@ -296,8 +300,8 @@ func TestConcurrentWriters(t *testing.T) {
 
 func TestMissingByFingerprintEmpty(t *testing.T) {
 	d := openTest(t)
-	v := newVideo("Filme", "a.mkv", "")
-	require.NoError(t, d.InsertVideo(v))
+	v := newImage("Filme", "a.jpg", "")
+	require.NoError(t, d.InsertImage(v))
 	_, err := d.MarkMissingExcept("Filme", map[int64]bool{})
 	require.NoError(t, err)
 	_, ok, err := d.MissingByFingerprint("")
@@ -309,8 +313,8 @@ func TestNextPendingPreviews(t *testing.T) {
 	d := openTest(t)
 	var ids []int64
 	for _, n := range []string{"a", "b", "c", "d"} {
-		v := &Video{Root: "r", RelPath: n + ".mp4", Fingerprint: n, MTime: time.Unix(1, 0)}
-		require.NoError(t, d.InsertVideo(v))
+		v := &Image{Root: "r", RelPath: n + ".jpg", Fingerprint: n, MTime: time.Unix(1, 0)}
+		require.NoError(t, d.InsertImage(v))
 		ids = append(ids, v.ID)
 	}
 	_, err := d.MarkMissingExcept("r", map[int64]bool{ids[0]: true, ids[2]: true, ids[3]: true})
@@ -336,8 +340,8 @@ func TestSetPreviewStateAndCounts(t *testing.T) {
 	d := openTest(t)
 	var ids []int64
 	for _, n := range []string{"a", "b", "c", "d"} {
-		v := &Video{Root: "r", RelPath: n + ".mp4", Fingerprint: n, MTime: time.Unix(1, 0)}
-		require.NoError(t, d.InsertVideo(v))
+		v := &Image{Root: "r", RelPath: n + ".jpg", Fingerprint: n, MTime: time.Unix(1, 0)}
+		require.NoError(t, d.InsertImage(v))
 		ids = append(ids, v.ID)
 	}
 	require.NoError(t, d.SetPreviewState(ids[0], "done", ""))
@@ -347,7 +351,7 @@ func TestSetPreviewStateAndCounts(t *testing.T) {
 	p, dn, f, err := d.PreviewCounts()
 	require.NoError(t, err)
 	assert.Equal(t, []int{1, 1, 1}, []int{p, dn, f})
-	v, err := d.GetVideo(ids[1])
+	v, err := d.GetImage(ids[1])
 	require.NoError(t, err)
 	assert.Equal(t, "kaputt", v.PreviewError)
 	assert.ErrorIs(t, d.SetPreviewState(9999, "done", ""), ErrNotFound)
@@ -355,22 +359,54 @@ func TestSetPreviewStateAndCounts(t *testing.T) {
 
 func TestFinishPreviewIsConditional(t *testing.T) {
 	d := openTest(t)
-	v := &Video{Root: "r", RelPath: "a.mp4", Fingerprint: "fp1", MTime: time.Unix(5, 0)}
-	require.NoError(t, d.InsertVideo(v))
-	claimed, err := d.GetVideo(v.ID)
+	v := &Image{Root: "r", RelPath: "a.jpg", Fingerprint: "fp1", MTime: time.Unix(5, 0)}
+	require.NoError(t, d.InsertImage(v))
+	claimed, err := d.GetImage(v.ID)
 	require.NoError(t, err)
 
 	// Datei ändert sich, während die Vorschau entsteht.
-	require.NoError(t, d.UpdateFile(v.ID, 10, time.Unix(6, 0), "fp2", media.VideoInfo{Duration: 9}, ""))
+	require.NoError(t, d.UpdateFile(v.ID, 10, time.Unix(6, 0), "fp2", media.Info{Width: 9}, ""))
 	ok, err := d.FinishPreview(claimed, "done", "")
 	require.NoError(t, err)
 	assert.False(t, ok)
-	got, _ := d.GetVideo(v.ID)
+	got, _ := d.GetImage(v.ID)
 	assert.Equal(t, "pending", got.PreviewState)
 
 	ok, err = d.FinishPreview(got, "done", "")
 	require.NoError(t, err)
 	assert.True(t, ok)
-	got, _ = d.GetVideo(v.ID)
+	got, _ = d.GetImage(v.ID)
 	assert.Equal(t, "done", got.PreviewState)
+}
+
+func TestExifRoundTrip(t *testing.T) {
+	d := openTest(t)
+	full := newImage("R", "voll.jpg", "f1")
+	require.NoError(t, d.InsertImage(full))
+	got, err := d.GetImage(full.ID)
+	require.NoError(t, err)
+	require.Equal(t, full.Info, got.Info)
+
+	// Unbekannte Werte bleiben unbekannt: kein Blitz, keine Höhe, kein Aufnahmedatum.
+	sparse := &Image{Root: "R", RelPath: "leer.jpg", MTime: time.Unix(5, 0), Fingerprint: "f2",
+		Info: media.Info{Format: "gif", Width: 10, Height: 20, HasGPS: true, Lat: -1.5, Lon: -2.5}}
+	require.NoError(t, d.InsertImage(sparse))
+	got, err = d.GetImage(sparse.ID)
+	require.NoError(t, err)
+	require.Equal(t, sparse.Info, got.Info)
+	require.Nil(t, got.Info.Flash)
+	require.False(t, got.Info.HasAlt)
+	require.True(t, got.Info.Taken.IsZero())
+
+	// Flash == false ist etwas anderes als unbekannt; UpdateFile speichert dasselbe.
+	info := full.Info
+	info.Flash = boolPtr(false)
+	info.HasAlt = false
+	info.Alt = 0
+	require.NoError(t, d.UpdateFile(full.ID, 1, time.Unix(9, 0), "f3", info, ""))
+	got, err = d.GetImage(full.ID)
+	require.NoError(t, err)
+	require.Equal(t, info, got.Info)
+	require.NotNil(t, got.Info.Flash)
+	require.False(t, *got.Info.Flash)
 }

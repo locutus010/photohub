@@ -1,1 +1,0 @@
-ALTER TABLE videos ADD COLUMN video_duration REAL NOT NULL DEFAULT 0;

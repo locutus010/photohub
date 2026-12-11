@@ -45,9 +45,9 @@ func (e *libEnv) do(method, path, body string) (int, []byte) {
 
 func (e *libEnv) add(t *testing.T, root, rel string) int64 {
 	t.Helper()
-	v := &db.Video{Root: root, RelPath: rel, Fingerprint: root + rel, MTime: time.Unix(1700000000, 0),
-		Info: media.VideoInfo{Duration: 60, Width: 3840, Height: 2160, VideoCodec: "hevc"}}
-	require.NoError(t, e.db.InsertVideo(v))
+	v := &db.Image{Root: root, RelPath: rel, Fingerprint: root + rel, MTime: time.Unix(1700000000, 0),
+		Info: media.Info{Format: "jpeg", Width: 3840, Height: 2160}}
+	require.NoError(t, e.db.InsertImage(v))
 	return v.ID
 }
 
@@ -106,13 +106,12 @@ func TestVideosPaging(t *testing.T) {
 	assert.Equal(t, 400, code)
 
 	item := p.Items[0]
-	for _, k := range []string{"id", "root", "dir", "name", "size", "mtime", "duration", "width", "height",
-		"videoCodec", "audioCodec", "container", "hdr", "is4k", "rating", "favorite", "position",
-		"lastWatched", "watched", "tags", "previewState", "probeError"} {
+	// TODO(Task 6): EXIF-Felder des Bild-DTO prüfen.
+	for _, k := range []string{"id", "root", "dir", "name", "size", "mtime", "width", "height",
+		"rating", "favorite", "lastViewed", "tags", "previewState", "exifError"} {
 		assert.Contains(t, item, k)
 	}
-	assert.Nil(t, item["lastWatched"])
-	assert.Equal(t, true, item["is4k"])
+	assert.Nil(t, item["lastViewed"])
 	assert.Equal(t, []any{}, item["tags"])
 }
 
@@ -141,14 +140,14 @@ func TestPatchAndTags(t *testing.T) {
 	_, body = e.do("GET", "/api/tags", "")
 	assert.JSONEq(t, `[{"name":"Strand","count":1},{"name":"Urlaub","count":1}]`, string(body))
 
-	code, _ = e.do("POST", path+"/progress", `{"position":95,"duration":100}`)
-	assert.Equal(t, 204, code)
+	// TODO(Task 6): Test des entfernten Fortschritts-Endpunkts (progress/watched) durch
+	// einen Test für „angesehen“ ersetzen.
+	require.NoError(t, e.db.MarkViewed(id, time.Unix(1900000000, 0)))
 	_, body = e.do("GET", path, "")
 	require.NoError(t, json.Unmarshal(body, &dto))
-	assert.Equal(t, true, dto["watched"])
-	assert.NotNil(t, dto["lastWatched"])
+	assert.NotNil(t, dto["lastViewed"])
 
-	_, body = e.do("GET", "/api/videos?recent=1&sort=watched", "")
+	_, body = e.do("GET", "/api/videos?recent=1&sort=viewed", "")
 	assert.Contains(t, string(body), `"total":1`)
 }
 
@@ -159,7 +158,6 @@ func TestUnknownVideo404(t *testing.T) {
 		{"GET", "/api/videos/abc", ""},
 		{"PATCH", "/api/videos/999", `{"rating":2}`},
 		{"PUT", "/api/videos/999/tags", `{"tags":["a"]}`},
-		{"POST", "/api/videos/999/progress", `{"position":1,"duration":2}`},
 	} {
 		code, _ := e.do(c[0], c[1], c[2])
 		assert.Equal(t, 404, code, c[0]+" "+c[1])
@@ -194,15 +192,15 @@ func TestStatusAndScanTrigger(t *testing.T) {
 	assert.Equal(t, 202, code)
 }
 
-func TestRecentDefaultsToLastWatchedDesc(t *testing.T) {
+func TestRecentDefaultsToLastViewedDesc(t *testing.T) {
 	e := newLibEnv(t)
 	a := e.add(t, "R", "a.mp4")
 	b := e.add(t, "R", "b.mp4")
 	c := e.add(t, "R", "c.mp4")
 	e.add(t, "R", "d.mp4") // nie angesehen
-	require.NoError(t, e.db.SaveProgress(b, 10, 60, time.Unix(1900000000, 0)))
-	require.NoError(t, e.db.SaveProgress(a, 10, 60, time.Unix(1900000100, 0)))
-	require.NoError(t, e.db.SaveProgress(c, 10, 60, time.Unix(1900000200, 0)))
+	require.NoError(t, e.db.MarkViewed(b, time.Unix(1900000000, 0)))
+	require.NoError(t, e.db.MarkViewed(a, time.Unix(1900000100, 0)))
+	require.NoError(t, e.db.MarkViewed(c, time.Unix(1900000200, 0)))
 	ids := func(q string) []int64 {
 		code, body := e.do("GET", "/api/videos"+q, "")
 		require.Equal(t, 200, code)
@@ -216,5 +214,5 @@ func TestRecentDefaultsToLastWatchedDesc(t *testing.T) {
 	}
 	assert.Equal(t, []int64{c, a, b}, ids("?recent=1"), "ohne Sortierung: zuletzt angesehen zuerst")
 	assert.Equal(t, []int64{a, b, c}, ids("?recent=1&sort=name"), "ausdrückliche Sortierung gilt")
-	assert.Equal(t, []int64{b, a, c}, ids("?recent=1&sort=watched&order=asc"))
+	assert.Equal(t, []int64{b, a, c}, ids("?recent=1&sort=viewed&order=asc"))
 }

@@ -1,4 +1,4 @@
-// Package db hält die SQLite-Datenbank von Photohub: Videos, Tags,
+// Package db hält die SQLite-Datenbank von Photohub: Bilder, Tags,
 // Einstellungen und Sitzungen.
 package db
 
@@ -94,18 +94,18 @@ func (d *DB) migrate() error {
 	return nil
 }
 
-// reindex schreibt die Volltextzeile des Videos neu (Name, Pfad, Tags).
+// reindex schreibt die Volltextzeile des Bildes neu (Name, Pfad, Tags).
 // Muss nach jeder Änderung an Name, Pfad oder Tags in derselben Transaktion laufen.
 func reindex(tx *sql.Tx, id int64) error {
-	if _, err := tx.Exec("DELETE FROM video_fts WHERE rowid = ?", id); err != nil {
+	if _, err := tx.Exec("DELETE FROM image_fts WHERE rowid = ?", id); err != nil {
 		return err
 	}
-	_, err := tx.Exec(`INSERT INTO video_fts (rowid, name, path, tags)
+	_, err := tx.Exec(`INSERT INTO image_fts (rowid, name, path, tags)
 		SELECT v.id, v.name, v.root || '/' || v.rel_path,
 		       COALESCE((SELECT group_concat(t.name, ' ')
-		                 FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
-		                 WHERE vt.video_id = v.id), '')
-		FROM videos v WHERE v.id = ?`, id)
+		                 FROM image_tags vt JOIN tags t ON t.id = vt.tag_id
+		                 WHERE vt.image_id = v.id), '')
+		FROM images v WHERE v.id = ?`, id)
 	return err
 }
 

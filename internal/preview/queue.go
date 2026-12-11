@@ -15,14 +15,14 @@ const (
 	idleWait = 10 * time.Second
 )
 
-// Queue arbeitet im Hintergrund alle Videos mit ausstehender Vorschau ab.
+// Queue arbeitet im Hintergrund alle Bilder mit ausstehender Vorschau ab.
 type Queue struct {
 	DB        *db.DB
 	Gen       Maker
 	MediaRoot string
 	CacheDir  string
 	Workers   int
-	Log  *slog.Logger
+	Log       *slog.Logger
 
 	mu       sync.Mutex
 	inflight map[int64]bool
@@ -31,7 +31,7 @@ type Queue struct {
 	wake   chan struct{} // wird bei Wake geschlossen und ersetzt (Rundruf an alle Worker)
 }
 
-// Dir ist der Ordner der Vorschaudateien eines Videos.
+// Dir ist der Ordner der Vorschaudateien eines Bildes.
 func Dir(cacheDir string, id int64) string {
 	return filepath.Join(cacheDir, "previews", strconv.FormatInt(id, 10))
 }
@@ -86,13 +86,13 @@ func (q *Queue) wait(ctx context.Context, d time.Duration, wake <-chan struct{})
 	return false
 }
 
-// claim holt das nächste ausstehende Video und merkt es als in Arbeit vor.
-func (q *Queue) claim() (db.Video, bool, error) {
+// claim holt das nächste ausstehende Bild und merkt es als in Arbeit vor.
+func (q *Queue) claim() (db.Image, bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	vs, err := q.DB.NextPendingPreviews(1, q.inflight)
 	if err != nil || len(vs) == 0 {
-		return db.Video{}, false, err
+		return db.Image{}, false, err
 	}
 	if q.inflight == nil {
 		q.inflight = map[int64]bool{}
@@ -129,7 +129,7 @@ func (q *Queue) worker(ctx context.Context) {
 }
 
 // process erzeugt die Vorschau; false heißt: Datenbank-Schreibfehler, der Worker soll pausieren.
-func (q *Queue) process(ctx context.Context, v db.Video) bool {
+func (q *Queue) process(ctx context.Context, v db.Image) bool {
 	src := filepath.Join(q.MediaRoot, v.Root, filepath.FromSlash(v.RelPath))
 	err := q.Gen.Generate(ctx, src, v.Info, Dir(q.CacheDir, v.ID))
 	state, msg := "done", ""

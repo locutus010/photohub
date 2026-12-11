@@ -25,7 +25,8 @@ type PreviewStats struct {
 	Failed  int `json:"failed"`
 }
 
-// VideoDTO ist die JSON-Darstellung eines Videos.
+// VideoDTO ist die JSON-Darstellung eines Bildes.
+// TODO(Task 6): umbenennen und um die EXIF-Felder erweitern.
 type VideoDTO struct {
 	ID           int64      `json:"id"`
 	Root         string     `json:"root"`
@@ -33,37 +34,26 @@ type VideoDTO struct {
 	Name         string     `json:"name"`
 	Size         int64      `json:"size"`
 	MTime        time.Time  `json:"mtime"`
-	Duration     float64    `json:"duration"`
 	Width        int        `json:"width"`
 	Height       int        `json:"height"`
-	VideoCodec   string     `json:"videoCodec"`
-	AudioCodec   string     `json:"audioCodec"`
-	Container    string     `json:"container"`
-	HDR          string     `json:"hdr"`
-	Is4K         bool       `json:"is4k"`
 	Rating       int        `json:"rating"`
 	Favorite     bool       `json:"favorite"`
-	Position     float64    `json:"position"`
-	LastWatched  *time.Time `json:"lastWatched"`
-	Watched      bool       `json:"watched"`
+	LastViewed   *time.Time `json:"lastViewed"`
 	Tags         []string   `json:"tags"`
 	PreviewState string     `json:"previewState"`
-	ProbeError   string     `json:"probeError"`
+	ExifError    string     `json:"exifError"`
 }
 
-func toDTO(v db.Video) VideoDTO {
+func toDTO(v db.Image) VideoDTO {
 	tags := v.Tags
 	if tags == nil {
 		tags = []string{}
 	}
 	return VideoDTO{
 		ID: v.ID, Root: v.Root, Dir: v.Dir, Name: v.Name, Size: v.Size, MTime: v.MTime,
-		Duration: v.Info.Duration, Width: v.Info.Width, Height: v.Info.Height,
-		VideoCodec: v.Info.VideoCodec, AudioCodec: v.Info.AudioCodec, Container: v.Info.Container,
-		HDR: string(v.Info.HDR), Is4K: v.Info.Width >= 3200 || v.Info.Height >= 2000, // TODO(Task 6): entfällt
-		Rating: v.Rating, Favorite: v.Favorite, Position: v.Position,
-		LastWatched: v.LastWatched, Watched: v.Watched, Tags: tags,
-		PreviewState: v.PreviewState, ProbeError: v.ProbeError,
+		Width: v.Info.Width, Height: v.Info.Height,
+		Rating: v.Rating, Favorite: v.Favorite, LastViewed: v.LastViewed, Tags: tags,
+		PreviewState: v.PreviewState, ExifError: v.ExifError,
 	}
 }
 
@@ -137,7 +127,7 @@ func registerLibraryRoutes(protected *http.ServeMux, deps Deps) {
 	protected.HandleFunc("GET /api/videos/{id}", h.get)
 	protected.HandleFunc("PATCH /api/videos/{id}", h.patch)
 	protected.HandleFunc("PUT /api/videos/{id}/tags", h.setTags)
-	protected.HandleFunc("POST /api/videos/{id}/progress", h.progress)
+	// TODO(Task 6): Fortschritts-Endpunkt (POST /api/videos/{id}/progress) entfällt; Ersatz: „angesehen“ über db.MarkViewed.
 	protected.HandleFunc("GET /api/tags", h.tags)
 	protected.HandleFunc("GET /api/status", h.status)
 	protected.HandleFunc("POST /api/scan", h.scan)
@@ -147,7 +137,7 @@ type libraryHandler struct{ deps Deps }
 
 func (h *libraryHandler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, db.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "Video nicht gefunden")
+		writeError(w, http.StatusNotFound, "Bild nicht gefunden")
 		return
 	}
 	log.Printf("Bibliothek: %s %s: %v", r.Method, r.URL.Path, err)
@@ -158,7 +148,7 @@ func (h *libraryHandler) fail(w http.ResponseWriter, r *http.Request, err error)
 func videoID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "Video nicht gefunden")
+		writeError(w, http.StatusNotFound, "Bild nicht gefunden")
 		return 0, false
 	}
 	return id, true
@@ -207,7 +197,7 @@ func (h *libraryHandler) list(w http.ResponseWriter, r *http.Request) {
 		q.Offset = 0
 	}
 	if q.Recent && q.Sort == "" {
-		q.Sort = "watched" // „Zuletzt angesehen“: neueste zuerst
+		q.Sort = "viewed" // „Zuletzt angesehen“: neueste zuerst
 	}
 	if q.Limit <= 0 {
 		q.Limit = defaultLimit
@@ -220,9 +210,9 @@ func (h *libraryHandler) list(w http.ResponseWriter, r *http.Request) {
 		q.Desc = true
 	case "asc":
 	default:
-		q.Desc = q.Sort == "watched" // zuletzt gesehen zuerst
+		q.Desc = q.Sort == "viewed" // zuletzt gesehen zuerst
 	}
-	vs, total, err := h.deps.DB.ListVideos(q)
+	vs, total, err := h.deps.DB.ListImages(q)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -235,7 +225,7 @@ func (h *libraryHandler) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *libraryHandler) respondVideo(w http.ResponseWriter, r *http.Request, id int64) {
-	v, err := h.deps.DB.GetVideo(id)
+	v, err := h.deps.DB.GetImage(id)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -265,7 +255,7 @@ func (h *libraryHandler) patch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Bewertung muss zwischen 0 und 5 liegen")
 		return
 	}
-	if _, err := h.deps.DB.GetVideo(id); err != nil {
+	if _, err := h.deps.DB.GetImage(id); err != nil {
 		h.fail(w, r, err)
 		return
 	}
@@ -300,29 +290,6 @@ func (h *libraryHandler) setTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.respondVideo(w, r, id)
-}
-
-func (h *libraryHandler) progress(w http.ResponseWriter, r *http.Request) {
-	id, ok := videoID(w, r)
-	if !ok {
-		return
-	}
-	var body struct {
-		Position float64 `json:"position"`
-		Duration float64 `json:"duration"`
-	}
-	if !decodeBody(w, r, &body) {
-		return
-	}
-	if body.Position < 0 || body.Duration < 0 {
-		writeError(w, http.StatusBadRequest, "Ungültige Position")
-		return
-	}
-	if err := h.deps.DB.SaveProgress(id, body.Position, body.Duration, time.Now()); err != nil {
-		h.fail(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *libraryHandler) tags(w http.ResponseWriter, r *http.Request) {

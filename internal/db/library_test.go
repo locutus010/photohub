@@ -8,14 +8,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func addVideo(t *testing.T, d *DB, root, rel string) *Video {
+func addImage(t *testing.T, d *DB, root, rel string) *Image {
 	t.Helper()
-	v := newVideo(root, rel, "fp-"+root+"/"+rel)
-	require.NoError(t, d.InsertVideo(v))
+	v := newImage(root, rel, "fp-"+root+"/"+rel)
+	require.NoError(t, d.InsertImage(v))
 	return v
 }
 
-func names(vs []Video) []string {
+func names(vs []Image) []string {
 	var out []string
 	for _, v := range vs {
 		out = append(out, v.RelPath)
@@ -25,20 +25,20 @@ func names(vs []Video) []string {
 
 func TestListByFolderNonRecursive(t *testing.T) {
 	d := openTest(t)
-	addVideo(t, d, "Filme", "a.mp4")
-	addVideo(t, d, "Filme", "Urlaub/b.mp4")
-	addVideo(t, d, "Serien", "c.mp4")
+	addImage(t, d, "Filme", "a.jpg")
+	addImage(t, d, "Filme", "Urlaub/b.jpg")
+	addImage(t, d, "Serien", "c.jpg")
 
-	got, total, err := d.ListVideos(Query{Root: "Filme", Dir: ""})
+	got, total, err := d.ListImages(Query{Root: "Filme", Dir: ""})
 	require.NoError(t, err)
 	require.Equal(t, 1, total)
-	require.Equal(t, []string{"a.mp4"}, names(got))
+	require.Equal(t, []string{"a.jpg"}, names(got))
 
-	got, _, err = d.ListVideos(Query{Root: "Filme", Dir: "Urlaub"})
+	got, _, err = d.ListImages(Query{Root: "Filme", Dir: "Urlaub"})
 	require.NoError(t, err)
-	require.Equal(t, []string{"Urlaub/b.mp4"}, names(got))
+	require.Equal(t, []string{"Urlaub/b.jpg"}, names(got))
 
-	got, total, err = d.ListVideos(Query{})
+	got, total, err = d.ListImages(Query{})
 	require.NoError(t, err)
 	require.Equal(t, 3, total)
 	require.Len(t, got, 3)
@@ -46,62 +46,62 @@ func TestListByFolderNonRecursive(t *testing.T) {
 
 func TestSearchAcrossFolders(t *testing.T) {
 	d := openTest(t)
-	addVideo(t, d, "Filme", "Urlaub/strand 2024.mp4")
-	addVideo(t, d, "Filme", "Urlaub/berg.mp4")
-	tagged := addVideo(t, d, "Serien", "x.mp4")
+	addImage(t, d, "Filme", "Urlaub/strand 2024.jpg")
+	addImage(t, d, "Filme", "Urlaub/berg.jpg")
+	tagged := addImage(t, d, "Serien", "x.jpg")
 	require.NoError(t, d.SetTags(tagged.ID, []string{"Sommerferien"}))
 
-	got, total, err := d.ListVideos(Query{Text: "urlaub strand"})
+	got, total, err := d.ListImages(Query{Text: "urlaub strand"})
 	require.NoError(t, err)
 	require.Equal(t, 1, total)
-	require.Equal(t, []string{"Urlaub/strand 2024.mp4"}, names(got))
+	require.Equal(t, []string{"Urlaub/strand 2024.jpg"}, names(got))
 
-	got, _, err = d.ListVideos(Query{Text: "sommerferien"})
+	got, _, err = d.ListImages(Query{Text: "sommerferien"})
 	require.NoError(t, err)
-	require.Equal(t, []string{"x.mp4"}, names(got))
+	require.Equal(t, []string{"x.jpg"}, names(got))
 
 	// Änderung der Tags wirkt sofort auf die Suche.
 	require.NoError(t, d.SetTags(tagged.ID, nil))
-	_, total, err = d.ListVideos(Query{Text: "sommerferien"})
+	_, total, err = d.ListImages(Query{Text: "sommerferien"})
 	require.NoError(t, err)
 	require.Equal(t, 0, total)
 }
 
 func TestSearchShortAndSpecial(t *testing.T) {
 	d := openTest(t)
-	addVideo(t, d, "Filme", "ab.mp4")
-	addVideo(t, d, "Filme", "xyz.mp4")
-	addVideo(t, d, "Filme", "100% echt.mp4")
-	addVideo(t, d, "Filme", "a_b.mp4")
-	addVideo(t, d, "Filme", `a"b.mp4`)
+	addImage(t, d, "Filme", "ab.jpg")
+	addImage(t, d, "Filme", "xyz.jpg")
+	addImage(t, d, "Filme", "100% echt.jpg")
+	addImage(t, d, "Filme", "a_b.jpg")
+	addImage(t, d, "Filme", `a"b.jpg`)
 
-	got, _, err := d.ListVideos(Query{Text: "ab"})
+	got, _, err := d.ListImages(Query{Text: "ab"})
 	require.NoError(t, err)
-	require.Equal(t, []string{"ab.mp4"}, names(got))
+	require.Equal(t, []string{"ab.jpg"}, names(got))
 
-	got, _, err = d.ListVideos(Query{Text: "100%"})
+	got, _, err = d.ListImages(Query{Text: "100%"})
 	require.NoError(t, err)
-	require.Equal(t, []string{"100% echt.mp4"}, names(got))
+	require.Equal(t, []string{"100% echt.jpg"}, names(got))
 
-	got, _, err = d.ListVideos(Query{Text: `a"b`})
+	got, _, err = d.ListImages(Query{Text: `a"b`})
 	require.NoError(t, err)
-	require.Equal(t, []string{`a"b.mp4`}, names(got))
+	require.Equal(t, []string{`a"b.jpg`}, names(got))
 
 	// "_" ist kein Platzhalter: "a_" trifft nur a_b, nicht ab.
-	got, _, err = d.ListVideos(Query{Text: "a_"})
+	got, _, err = d.ListImages(Query{Text: "a_"})
 	require.NoError(t, err)
-	require.Equal(t, []string{"a_b.mp4"}, names(got))
+	require.Equal(t, []string{"a_b.jpg"}, names(got))
 
-	got, _, err = d.ListVideos(Query{Text: "%"})
+	got, _, err = d.ListImages(Query{Text: "%"})
 	require.NoError(t, err)
-	require.Equal(t, []string{"100% echt.mp4"}, names(got))
+	require.Equal(t, []string{"100% echt.jpg"}, names(got))
 }
 
 func TestFilters(t *testing.T) {
 	d := openTest(t)
-	a := addVideo(t, d, "R", "a.mp4")
-	b := addVideo(t, d, "R", "b.mp4")
-	c := addVideo(t, d, "R", "c.mp4")
+	a := addImage(t, d, "R", "a.jpg")
+	b := addImage(t, d, "R", "b.jpg")
+	c := addImage(t, d, "R", "c.jpg")
 	require.NoError(t, d.SetRating(a.ID, 5))
 	require.NoError(t, d.SetRating(b.ID, 4))
 	require.NoError(t, d.SetRating(c.ID, 2))
@@ -109,61 +109,62 @@ func TestFilters(t *testing.T) {
 	require.NoError(t, d.SetFavorite(c.ID, true))
 	require.NoError(t, d.SetTags(a.ID, []string{"x"}))
 	require.NoError(t, d.SetTags(b.ID, []string{"x"}))
-	require.NoError(t, d.SaveProgress(b.ID, 10, 100, time.Unix(1900000000, 0)))
+	require.NoError(t, d.MarkViewed(b.ID, time.Unix(1900000000, 0)))
 
 	list := func(q Query) []string {
-		got, total, err := d.ListVideos(q)
+		got, total, err := d.ListImages(q)
 		require.NoError(t, err)
 		require.Equal(t, len(got), total)
 		return names(got)
 	}
-	require.Equal(t, []string{"a.mp4", "b.mp4"}, list(Query{MinRating: 4}))
-	require.Equal(t, []string{"b.mp4", "c.mp4"}, list(Query{Favorite: true}))
-	require.Equal(t, []string{"a.mp4", "b.mp4"}, list(Query{Tag: "X"}))
-	require.Equal(t, []string{"b.mp4"}, list(Query{Recent: true}))
-	require.Equal(t, []string{"b.mp4"}, list(Query{MinRating: 4, Favorite: true, Tag: "x", Recent: true}))
+	require.Equal(t, []string{"a.jpg", "b.jpg"}, list(Query{MinRating: 4}))
+	require.Equal(t, []string{"b.jpg", "c.jpg"}, list(Query{Favorite: true}))
+	require.Equal(t, []string{"a.jpg", "b.jpg"}, list(Query{Tag: "X"}))
+	require.Equal(t, []string{"b.jpg"}, list(Query{Recent: true}))
+	require.Equal(t, []string{"b.jpg"}, list(Query{MinRating: 4, Favorite: true, Tag: "x", Recent: true}))
 	require.Empty(t, list(Query{MinRating: 5, Favorite: true}))
 }
 
 func TestSortOrders(t *testing.T) {
 	d := openTest(t)
 	type spec struct {
-		rel      string
-		mtime    int64
-		duration float64
-		rating   int
-		watched  int64
+		rel    string
+		mtime  int64
+		taken  int64
+		rating int
+		viewed int64
 	}
 	specs := []spec{
-		{"b.mp4", 200, 20, 3, 0},
-		{"a.mp4", 300, 10, 3, 5000},
-		{"c.mp4", 100, 30, 1, 9000},
-		{"D.mp4", 200, 20, 5, 7000},
+		{"b.jpg", 200, 20, 3, 0},
+		{"a.jpg", 300, 10, 3, 5000},
+		{"c.jpg", 100, 30, 1, 9000},
+		{"D.jpg", 200, 20, 5, 7000},
 	}
 	for _, s := range specs {
-		v := addVideo(t, d, "R", s.rel)
-		var lw any
-		if s.watched > 0 {
-			lw = s.watched
+		v := addImage(t, d, "R", s.rel)
+		var lv any
+		if s.viewed > 0 {
+			lv = s.viewed
 		}
-		_, err := d.sql.Exec("UPDATE videos SET mtime=?, duration=?, rating=?, last_watched=? WHERE id=?",
-			s.mtime, s.duration, s.rating, lw, v.ID)
+		_, err := d.sql.Exec("UPDATE images SET mtime=?, taken_sort=?, rating=?, last_viewed=? WHERE id=?",
+			s.mtime, s.taken, s.rating, lv, v.ID)
 		require.NoError(t, err)
 	}
 	cases := []struct {
 		sort      string
 		asc, desc []string
 	}{
-		{"name", []string{"a.mp4", "b.mp4", "c.mp4", "D.mp4"}, []string{"D.mp4", "c.mp4", "b.mp4", "a.mp4"}},
-		{"date", []string{"c.mp4", "b.mp4", "D.mp4", "a.mp4"}, []string{"a.mp4", "b.mp4", "D.mp4", "c.mp4"}},
-		{"duration", []string{"a.mp4", "b.mp4", "D.mp4", "c.mp4"}, []string{"c.mp4", "b.mp4", "D.mp4", "a.mp4"}},
-		{"rating", []string{"c.mp4", "a.mp4", "b.mp4", "D.mp4"}, []string{"D.mp4", "a.mp4", "b.mp4", "c.mp4"}},
-		{"watched", []string{"b.mp4", "a.mp4", "D.mp4", "c.mp4"}, []string{"c.mp4", "D.mp4", "a.mp4", "b.mp4"}},
+		{"name", []string{"a.jpg", "b.jpg", "c.jpg", "D.jpg"}, []string{"D.jpg", "c.jpg", "b.jpg", "a.jpg"}},
+		{"date", []string{"c.jpg", "b.jpg", "D.jpg", "a.jpg"}, []string{"a.jpg", "b.jpg", "D.jpg", "c.jpg"}},
+		{"taken", []string{"a.jpg", "b.jpg", "D.jpg", "c.jpg"}, []string{"c.jpg", "b.jpg", "D.jpg", "a.jpg"}},
+		{"rating", []string{"c.jpg", "a.jpg", "b.jpg", "D.jpg"}, []string{"D.jpg", "a.jpg", "b.jpg", "c.jpg"}},
+		{"viewed", []string{"b.jpg", "a.jpg", "D.jpg", "c.jpg"}, []string{"c.jpg", "D.jpg", "a.jpg", "b.jpg"}},
+		{"unbekannt", []string{"a.jpg", "b.jpg", "c.jpg", "D.jpg"}, []string{"D.jpg", "c.jpg", "b.jpg", "a.jpg"}},
 	}
-	// Gleichstand wird immer nach Name aufsteigend aufgelöst; NULL (nie gesehen) zählt als kleinster Wert.
+	// Gleichstand wird immer nach Name aufsteigend aufgelöst; NULL (nie angesehen) zählt als kleinster Wert.
 	for _, c := range cases {
 		for _, desc := range []bool{false, true} {
-			got, _, err := d.ListVideos(Query{Sort: c.sort, Desc: desc})
+			got, _, err := d.ListImages(Query{Sort: c.sort, Desc: desc})
 			require.NoError(t, err)
 			want := c.asc
 			if desc {
@@ -174,12 +175,84 @@ func TestSortOrders(t *testing.T) {
 	}
 }
 
+func TestSortTakenFallsBackToMTime(t *testing.T) {
+	d := openTest(t)
+	mk := func(rel string, taken time.Time, mtime time.Time) {
+		v := newImage("R", rel, "fp-"+rel)
+		v.Info.Taken, v.Info.TakenRaw = taken, ""
+		v.MTime = mtime
+		require.NoError(t, d.InsertImage(v))
+	}
+	mk("A.jpg", time.Date(2020, 6, 1, 12, 0, 0, 0, time.UTC), time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	mk("B.jpg", time.Time{}, time.Date(2022, 6, 1, 12, 0, 0, 0, time.UTC))
+	mk("C.jpg", time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC), time.Date(2019, 1, 1, 0, 0, 0, 0, time.UTC))
+
+	got, _, err := d.ListImages(Query{Sort: "taken"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"A.jpg", "B.jpg", "C.jpg"}, names(got))
+	got, _, err = d.ListImages(Query{Sort: "taken", Desc: true})
+	require.NoError(t, err)
+	require.Equal(t, []string{"C.jpg", "B.jpg", "A.jpg"}, names(got))
+}
+
+func TestMarkViewedAndRecent(t *testing.T) {
+	d := openTest(t)
+	a := addImage(t, d, "R", "a.jpg")
+	b := addImage(t, d, "R", "b.jpg")
+	c := addImage(t, d, "R", "c.jpg")
+	addImage(t, d, "R", "nie.jpg")
+	require.NoError(t, d.MarkViewed(b.ID, time.Unix(1900000000, 0)))
+	require.NoError(t, d.MarkViewed(a.ID, time.Unix(1900000100, 0)))
+	require.NoError(t, d.MarkViewed(c.ID, time.Unix(1900000200, 0)))
+
+	got, err := d.GetImage(a.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got.LastViewed)
+	require.True(t, got.LastViewed.Equal(time.Unix(1900000100, 0)))
+
+	list, total, err := d.ListImages(Query{Recent: true, Sort: "viewed", Desc: true})
+	require.NoError(t, err)
+	require.Equal(t, 3, total)
+	require.Equal(t, []string{"c.jpg", "a.jpg", "b.jpg"}, names(list))
+
+	// Absteigend nach "viewed" stehen nie angesehene Bilder zuletzt.
+	list, _, err = d.ListImages(Query{Sort: "viewed", Desc: true})
+	require.NoError(t, err)
+	require.Equal(t, []string{"c.jpg", "a.jpg", "b.jpg", "nie.jpg"}, names(list))
+
+	require.ErrorIs(t, d.MarkViewed(9999, time.Now()), ErrNotFound)
+}
+
+func TestListIDsMatchesListOrder(t *testing.T) {
+	d := openTest(t)
+	for i, rel := range []string{"b.jpg", "A.jpg", "c.jpg", "d.jpg", "e.jpg"} {
+		v := addImage(t, d, "R", rel)
+		require.NoError(t, d.SetRating(v.ID, i%3))
+	}
+	for _, q := range []Query{
+		{}, {Sort: "rating", Desc: true}, {Sort: "taken"}, {Sort: "date", Desc: true},
+		{MinRating: 1, Sort: "rating"}, {Text: ".jpg", Sort: "name", Desc: true},
+	} {
+		list, _, err := d.ListImages(q)
+		require.NoError(t, err)
+		want := make([]int64, 0, len(list))
+		for _, v := range list {
+			want = append(want, v.ID)
+		}
+		qp := q
+		qp.Offset, qp.Limit = 1, 2 // ListIDs ignoriert Offset und Limit
+		ids, err := d.ListIDs(qp)
+		require.NoError(t, err)
+		require.Equal(t, want, ids, fmt.Sprintf("%+v", q))
+	}
+}
+
 func TestSetTagsNormalizes(t *testing.T) {
 	d := openTest(t)
-	v := addVideo(t, d, "R", "a.mp4")
+	v := addImage(t, d, "R", "a.jpg")
 	require.NoError(t, d.SetTags(v.ID, []string{"alt"}))
 	require.NoError(t, d.SetTags(v.ID, []string{" Urlaub", "urlaub", "", "Strand"}))
-	got, err := d.GetVideo(v.ID)
+	got, err := d.GetImage(v.ID)
 	require.NoError(t, err)
 	require.Equal(t, []string{"Strand", "Urlaub"}, got.Tags)
 
@@ -190,54 +263,34 @@ func TestSetTagsNormalizes(t *testing.T) {
 	require.ErrorIs(t, d.SetTags(9999, []string{"x"}), ErrNotFound)
 }
 
-func TestSaveProgressWatched(t *testing.T) {
-	d := openTest(t)
-	v := addVideo(t, d, "R", "a.mp4")
-	now := time.Unix(1900000000, 0)
-	require.NoError(t, d.SaveProgress(v.ID, 50, 100, now))
-	got, err := d.GetVideo(v.ID)
-	require.NoError(t, err)
-	require.False(t, got.Watched)
-	require.Equal(t, 50.0, got.Position)
-	require.NotNil(t, got.LastWatched)
-	require.True(t, got.LastWatched.Equal(now))
-
-	require.NoError(t, d.SaveProgress(v.ID, 91, 100, now))
-	got, _ = d.GetVideo(v.ID)
-	require.True(t, got.Watched)
-	require.Equal(t, 0.0, got.Position)
-
-	require.ErrorIs(t, d.SaveProgress(9999, 1, 2, now), ErrNotFound)
-}
-
 func TestRatingAndFavorite(t *testing.T) {
 	d := openTest(t)
-	v := addVideo(t, d, "R", "a.mp4")
+	v := addImage(t, d, "R", "a.jpg")
 	require.NoError(t, d.SetRating(v.ID, 3))
 	require.NoError(t, d.SetFavorite(v.ID, true))
-	got, _ := d.GetVideo(v.ID)
+	got, _ := d.GetImage(v.ID)
 	require.Equal(t, 3, got.Rating)
 	require.True(t, got.Favorite)
 	require.Error(t, d.SetRating(v.ID, 6))
 	require.Error(t, d.SetRating(v.ID, -1))
 	require.ErrorIs(t, d.SetRating(9999, 1), ErrNotFound)
 	require.ErrorIs(t, d.SetFavorite(9999, true), ErrNotFound)
-	_, err := d.GetVideo(9999)
+	_, err := d.GetImage(9999)
 	require.ErrorIs(t, err, ErrNotFound)
 }
 
 func TestMissingHidden(t *testing.T) {
 	d := openTest(t)
-	a := addVideo(t, d, "R", "a.mp4")
-	addVideo(t, d, "R", "b.mp4")
+	a := addImage(t, d, "R", "a.jpg")
+	addImage(t, d, "R", "b.jpg")
 	_, err := d.MarkMissingExcept("R", map[int64]bool{a.ID: true})
 	require.NoError(t, err)
 
-	got, total, err := d.ListVideos(Query{})
+	got, total, err := d.ListImages(Query{})
 	require.NoError(t, err)
 	require.Equal(t, 1, total)
-	require.Equal(t, []string{"a.mp4"}, names(got))
-	got, _, _ = d.ListVideos(Query{Text: "b.mp4"})
+	require.Equal(t, []string{"a.jpg"}, names(got))
+	got, _, _ = d.ListImages(Query{Text: "b.jpg"})
 	require.Empty(t, got)
 
 	fc, err := d.FolderCounts()
@@ -248,22 +301,22 @@ func TestMissingHidden(t *testing.T) {
 func TestPaging(t *testing.T) {
 	d := openTest(t)
 	for i := 0; i < 5; i++ {
-		addVideo(t, d, "R", fmt.Sprintf("v%d.mp4", i))
+		addImage(t, d, "R", fmt.Sprintf("v%d.jpg", i))
 	}
-	got, total, err := d.ListVideos(Query{Offset: 3, Limit: 10})
+	got, total, err := d.ListImages(Query{Offset: 3, Limit: 10})
 	require.NoError(t, err)
 	require.Equal(t, 5, total)
-	require.Equal(t, []string{"v3.mp4", "v4.mp4"}, names(got))
+	require.Equal(t, []string{"v3.jpg", "v4.jpg"}, names(got))
 }
 
 func TestSearchOperatorCharacters(t *testing.T) {
 	d := openTest(t)
-	addVideo(t, d, "R", "a*b und -x- AND (ab).mp4")
+	addImage(t, d, "R", "a*b und -x- AND (ab).jpg")
 	for _, q := range []string{"a*b", "-x-", "AND", "(ab)", "NEAR", "OR", "^abc", "a:b"} {
-		_, _, err := d.ListVideos(Query{Text: q})
+		_, _, err := d.ListImages(Query{Text: q})
 		require.NoError(t, err, q)
 	}
-	got, _, err := d.ListVideos(Query{Text: "a*b -x- AND"})
+	got, _, err := d.ListImages(Query{Text: "a*b -x- AND"})
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 }

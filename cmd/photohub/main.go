@@ -74,7 +74,7 @@ func run(cfg config.Config) error {
 
 	scanner := &scan.Scanner{DB: database, MediaRoot: cfg.MediaRoot}
 	queue := &preview.Queue{
-		DB:        database,
+		DB: database,
 		// TODO(Task 6): Gen: preview.Generator{…} (Task 5)
 		MediaRoot: cfg.MediaRoot,
 		CacheDir:  cfg.DataDir,

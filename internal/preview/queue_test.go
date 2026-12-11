@@ -29,7 +29,7 @@ type fakeMaker struct {
 	failName string
 }
 
-func (f *fakeMaker) Generate(ctx context.Context, src string, info media.VideoInfo, outDir string) error {
+func (f *fakeMaker) Generate(ctx context.Context, src string, info media.Info, outDir string) error {
 	f.mu.Lock()
 	if f.active == nil {
 		f.active = map[string]int{}
@@ -64,8 +64,8 @@ func newQueueEnv(t *testing.T, names ...string) (*Queue, *fakeMaker, []int64) {
 	t.Cleanup(func() { d.Close() })
 	var ids []int64
 	for _, n := range names {
-		v := &db.Video{Root: "r", RelPath: n, Fingerprint: n, MTime: time.Unix(1700000000, 0), Info: media.VideoInfo{Duration: 30}}
-		require.NoError(t, d.InsertVideo(v))
+		v := &db.Image{Root: "r", RelPath: n, Fingerprint: n, MTime: time.Unix(1700000000, 0), Info: media.Info{Width: 1}}
+		require.NoError(t, d.InsertImage(v))
 		ids = append(ids, v.ID)
 	}
 	fm := &fakeMaker{}
@@ -105,7 +105,7 @@ func TestQueueProcessesAll(t *testing.T) {
 	_, d, f := counts(t, q)
 	assert.Equal(t, 3, d)
 	assert.Equal(t, 1, f)
-	bad, err := q.DB.GetVideo(ids[2])
+	bad, err := q.DB.GetImage(ids[2])
 	require.NoError(t, err)
 	assert.Equal(t, "failed", bad.PreviewState)
 	assert.Contains(t, bad.PreviewError, "kaputt")
@@ -129,7 +129,7 @@ func TestQueueSkipsMissing(t *testing.T) {
 	require.Eventually(t, func() bool { _, d, _ := counts(t, q); return d == 1 }, 5*time.Second, 20*time.Millisecond)
 	time.Sleep(100 * time.Millisecond)
 	assert.Equal(t, 1, fm.callCount())
-	v, err := q.DB.GetVideo(ids[0])
+	v, err := q.DB.GetImage(ids[0])
 	require.NoError(t, err)
 	assert.Equal(t, "pending", v.PreviewState)
 }
@@ -138,8 +138,8 @@ func TestQueueWakePicksUpNewVideos(t *testing.T) {
 	q, _, _ := newQueueEnv(t)
 	startQueue(t, q)
 	time.Sleep(100 * time.Millisecond)
-	v := &db.Video{Root: "r", RelPath: "neu.mp4", Fingerprint: "n", MTime: time.Unix(1, 0), Info: media.VideoInfo{Duration: 5}}
-	require.NoError(t, q.DB.InsertVideo(v))
+	v := &db.Image{Root: "r", RelPath: "neu.mp4", Fingerprint: "n", MTime: time.Unix(1, 0), Info: media.Info{Width: 1}}
+	require.NoError(t, q.DB.InsertImage(v))
 	q.Wake()
 	require.Eventually(t, func() bool { _, d, _ := counts(t, q); return d == 1 }, 3*time.Second, 20*time.Millisecond,
 		"Wake muss die 10-s-Wartezeit abkürzen")
@@ -169,7 +169,7 @@ func TestQueueCancelLeavesJobPending(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run endet nicht")
 	}
-	v, err := q.DB.GetVideo(ids[0])
+	v, err := q.DB.GetImage(ids[0])
 	require.NoError(t, err)
 	assert.Equal(t, "pending", v.PreviewState, "Abbruch beim Beenden ist kein Fehler des Videos")
 }
@@ -185,11 +185,11 @@ func TestQueueSupersededByScanIsRequeued(t *testing.T) {
 	fm.started = make(chan string, 4)
 	startQueue(t, q)
 	<-fm.started // erster Lauf läuft
-	require.NoError(t, q.DB.UpdateFile(ids[0], 99, time.Unix(1700000999, 0), "neu", media.VideoInfo{Duration: 30}, ""))
+	require.NoError(t, q.DB.UpdateFile(ids[0], 99, time.Unix(1700000999, 0), "neu", media.Info{Width: 1}, ""))
 	q.Wake()
 	require.Eventually(t, func() bool { return fm.callCount() == 2 }, 5*time.Second, 20*time.Millisecond,
 		"geänderte Datei muss erneut erzeugt werden")
 	require.Eventually(t, func() bool { _, d, _ := counts(t, q); return d == 1 }, 5*time.Second, 20*time.Millisecond)
-	v, _ := q.DB.GetVideo(ids[0])
+	v, _ := q.DB.GetImage(ids[0])
 	assert.Equal(t, "done", v.PreviewState)
 }

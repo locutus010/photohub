@@ -13,24 +13,24 @@ type Query struct {
 	Text, Tag        string
 	MinRating        int
 	Favorite, Recent bool
-	Sort             string // "name" | "date" | "duration" | "rating" | "watched"
+	Sort             string // "name" | "taken" | "date" | "rating" | "viewed"
 	Desc             bool
 	Offset, Limit    int // Limit <= 0 = ohne Begrenzung
 }
 
 var sortColumns = map[string]string{
-	"name":     "name COLLATE NOCASE",
-	"date":     "mtime",
-	"duration": "duration",
-	"rating":   "rating",
-	"watched":  "last_watched",
+	"name":   "name COLLATE NOCASE",
+	"taken":  "taken_sort",
+	"date":   "mtime",
+	"rating": "rating",
+	"viewed": "last_viewed",
 }
 
 // likeEscaper maskiert die LIKE-Sonderzeichen (Escape-Zeichen ist '\').
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-// ListVideos liefert die Treffer der Seite und die Gesamtzahl. Fehlende Videos fehlen immer.
-func (d *DB) ListVideos(q Query) ([]Video, int, error) {
+// where baut die Filterbedingung der Abfrage. Fehlende Bilder fehlen immer.
+func (q Query) where() (string, []any) {
 	where := []string{"missing = 0"}
 	var args []any
 	if q.Root != "" || q.Dir != "" {
@@ -39,7 +39,7 @@ func (d *DB) ListVideos(q Query) ([]Video, int, error) {
 	}
 	for _, w := range strings.Fields(q.Text) {
 		if utf8.RuneCountInString(w) >= 3 {
-			where = append(where, "id IN (SELECT rowid FROM video_fts WHERE video_fts MATCH ?)")
+			where = append(where, "id IN (SELECT rowid FROM image_fts WHERE image_fts MATCH ?)")
 			args = append(args, `"`+strings.ReplaceAll(w, `"`, `""`)+`"`)
 		} else {
 			where = append(where, `name LIKE ? ESCAPE '\'`)
@@ -47,8 +47,8 @@ func (d *DB) ListVideos(q Query) ([]Video, int, error) {
 		}
 	}
 	if q.Tag != "" {
-		where = append(where, `EXISTS (SELECT 1 FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
-			WHERE vt.video_id = videos.id AND t.name = ?)`)
+		where = append(where, `EXISTS (SELECT 1 FROM image_tags it JOIN tags t ON t.id = it.tag_id
+			WHERE it.image_id = images.id AND t.name = ?)`)
 		args = append(args, q.Tag)
 	}
 	if q.MinRating > 0 {
@@ -59,15 +59,14 @@ func (d *DB) ListVideos(q Query) ([]Video, int, error) {
 		where = append(where, "favorite = 1")
 	}
 	if q.Recent {
-		where = append(where, "last_watched IS NOT NULL")
+		where = append(where, "last_viewed IS NOT NULL")
 	}
-	cond := strings.Join(where, " AND ")
+	return strings.Join(where, " AND "), args
+}
 
-	var total int
-	if err := d.sql.QueryRow("SELECT COUNT(*) FROM videos WHERE "+cond, args...).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-
+// orderBy liefert die Sortierung; Gleichstand löst Name, dann ID (stabile Reihenfolge).
+// NULL (nie angesehen) ist der kleinste Wert, steht bei "viewed" absteigend also zuletzt.
+func (q Query) orderBy() string {
 	col, ok := sortColumns[q.Sort]
 	if !ok {
 		col = sortColumns["name"]
@@ -76,8 +75,19 @@ func (d *DB) ListVideos(q Query) ([]Video, int, error) {
 	if q.Desc {
 		dir = "DESC"
 	}
-	query := "SELECT " + videoColumns + " FROM videos WHERE " + cond +
-		" ORDER BY " + col + " " + dir + ", name COLLATE NOCASE ASC, id ASC"
+	return col + " " + dir + ", name COLLATE NOCASE ASC, id ASC"
+}
+
+// ListImages liefert die Treffer der Seite und die Gesamtzahl. Fehlende Bilder fehlen immer.
+func (d *DB) ListImages(q Query) ([]Image, int, error) {
+	cond, args := q.where()
+
+	var total int
+	if err := d.sql.QueryRow("SELECT COUNT(*) FROM images WHERE "+cond, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	query := "SELECT " + imageColumns + " FROM images WHERE " + cond + " ORDER BY " + q.orderBy()
 	limit := q.Limit
 	if limit <= 0 {
 		limit = -1
@@ -93,9 +103,9 @@ func (d *DB) ListVideos(q Query) ([]Video, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	var out []Video
+	var out []Image
 	for rows.Next() {
-		v, err := scanVideo(rows)
+		v, err := scanImage(rows)
 		if err != nil {
 			rows.Close()
 			return nil, 0, err
@@ -114,14 +124,34 @@ func (d *DB) ListVideos(q Query) ([]Video, int, error) {
 	return out, total, nil
 }
 
-// GetVideo liefert ein Video samt Tags oder ErrNotFound.
-func (d *DB) GetVideo(id int64) (Video, error) {
+// ListIDs liefert die IDs aller Treffer in derselben Reihenfolge wie ListImages,
+// ohne Offset und Limit.
+func (d *DB) ListIDs(q Query) ([]int64, error) {
+	cond, args := q.where()
+	rows, err := d.sql.Query("SELECT id FROM images WHERE "+cond+" ORDER BY "+q.orderBy(), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// GetImage liefert ein Bild samt Tags oder ErrNotFound.
+func (d *DB) GetImage(id int64) (Image, error) {
 	v, ok, err := d.findOne("id = ?", id)
 	if err != nil {
-		return Video{}, err
+		return Image{}, err
 	}
 	if !ok {
-		return Video{}, ErrNotFound
+		return Image{}, ErrNotFound
 	}
 	return v, nil
 }
@@ -131,13 +161,13 @@ func (d *DB) SetRating(id int64, rating int) error {
 	if rating < 0 || rating > 5 {
 		return fmt.Errorf("Bewertung %d außerhalb von 0 bis 5", rating)
 	}
-	res, err := d.sql.Exec("UPDATE videos SET rating = ? WHERE id = ?", rating, id)
+	res, err := d.sql.Exec("UPDATE images SET rating = ? WHERE id = ?", rating, id)
 	return affected(res, err)
 }
 
 // SetFavorite setzt oder löscht die Favoritenmarke.
 func (d *DB) SetFavorite(id int64, fav bool) error {
-	res, err := d.sql.Exec("UPDATE videos SET favorite = ? WHERE id = ?", fav, id)
+	res, err := d.sql.Exec("UPDATE images SET favorite = ? WHERE id = ?", fav, id)
 	return affected(res, err)
 }
 
@@ -157,7 +187,7 @@ func normalizeTags(tags []string) []string {
 	return out
 }
 
-// SetTags ersetzt die Tags des Videos, löscht ungenutzte Tags und aktualisiert den Suchindex.
+// SetTags ersetzt die Tags des Bilder, löscht ungenutzte Tags und aktualisiert den Suchindex.
 func (d *DB) SetTags(id int64, tags []string) error {
 	tags = normalizeTags(tags)
 	tx, err := d.sql.Begin()
@@ -166,25 +196,25 @@ func (d *DB) SetTags(id int64, tags []string) error {
 	}
 	defer tx.Rollback()
 	var n int
-	if err := tx.QueryRow("SELECT COUNT(*) FROM videos WHERE id = ?", id).Scan(&n); err != nil {
+	if err := tx.QueryRow("SELECT COUNT(*) FROM images WHERE id = ?", id).Scan(&n); err != nil {
 		return err
 	}
 	if n == 0 {
 		return ErrNotFound
 	}
-	if _, err := tx.Exec("DELETE FROM video_tags WHERE video_id = ?", id); err != nil {
+	if _, err := tx.Exec("DELETE FROM image_tags WHERE image_id = ?", id); err != nil {
 		return err
 	}
 	for _, t := range tags {
 		if _, err := tx.Exec("INSERT OR IGNORE INTO tags (name) VALUES (?)", t); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(`INSERT INTO video_tags (video_id, tag_id)
+		if _, err := tx.Exec(`INSERT INTO image_tags (image_id, tag_id)
 			SELECT ?, id FROM tags WHERE name = ?`, id, t); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM video_tags)"); err != nil {
+	if _, err := tx.Exec("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM image_tags)"); err != nil {
 		return err
 	}
 	if err := reindex(tx, id); err != nil {
@@ -193,19 +223,13 @@ func (d *DB) SetTags(id int64, tags []string) error {
 	return tx.Commit()
 }
 
-// SaveProgress speichert Position und Zeitpunkt; ab 90 % gilt das Video als gesehen
-// (Position dann 0). Ein einmal gesehenes Video bleibt gesehen.
-func (d *DB) SaveProgress(id int64, pos, duration float64, now time.Time) error {
-	watched := duration > 0 && pos/duration >= 0.9
-	if watched {
-		pos = 0
-	}
-	res, err := d.sql.Exec(`UPDATE videos SET position = ?, last_watched = ?,
-		watched = CASE WHEN ? THEN 1 ELSE watched END WHERE id = ?`, pos, now.Unix(), watched, id)
+// MarkViewed merkt sich den Zeitpunkt, zu dem das Bild zuletzt angesehen wurde.
+func (d *DB) MarkViewed(id int64, at time.Time) error {
+	res, err := d.sql.Exec("UPDATE images SET last_viewed = ? WHERE id = ?", at.Unix(), id)
 	return affected(res, err)
 }
 
-// TagCount ist ein Tag mit der Zahl der (nicht fehlenden) Videos.
+// TagCount ist ein Tag mit der Zahl der (nicht fehlenden) Bilder.
 type TagCount struct {
 	Name  string
 	Count int
@@ -214,8 +238,8 @@ type TagCount struct {
 // ListTags liefert alle genutzten Tags alphabetisch.
 func (d *DB) ListTags() ([]TagCount, error) {
 	rows, err := d.sql.Query(`SELECT t.name, COUNT(v.id) FROM tags t
-		JOIN video_tags vt ON vt.tag_id = t.id
-		JOIN videos v ON v.id = vt.video_id AND v.missing = 0
+		JOIN image_tags vt ON vt.tag_id = t.id
+		JOIN images v ON v.id = vt.image_id AND v.missing = 0
 		GROUP BY t.id ORDER BY t.name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
@@ -232,15 +256,15 @@ func (d *DB) ListTags() ([]TagCount, error) {
 	return out, rows.Err()
 }
 
-// FolderCount ist die Zahl der Videos direkt in einem Ordner.
+// FolderCount ist die Zahl der Bilder direkt in einem Ordner.
 type FolderCount struct {
 	Root, Dir string
 	Count     int
 }
 
-// FolderCounts zählt die nicht fehlenden Videos je Ordner (nicht rekursiv).
+// FolderCounts zählt die nicht fehlenden Bilder je Ordner (nicht rekursiv).
 func (d *DB) FolderCounts() ([]FolderCount, error) {
-	rows, err := d.sql.Query(`SELECT root, dir, COUNT(*) FROM videos WHERE missing = 0
+	rows, err := d.sql.Query(`SELECT root, dir, COUNT(*) FROM images WHERE missing = 0
 		GROUP BY root, dir ORDER BY root, dir`)
 	if err != nil {
 		return nil, err

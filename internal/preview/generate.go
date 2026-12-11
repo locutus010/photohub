@@ -9,5 +9,5 @@ import (
 // Maker erzeugt die Vorschaudatei eines Bildes in outDir.
 // TODO(Task 5): Schnittstelle und Generator (vipsthumbnail) neu bauen.
 type Maker interface {
-	Generate(ctx context.Context, src string, info media.VideoInfo, outDir string) error
+	Generate(ctx context.Context, src string, info media.Info, outDir string) error
 }

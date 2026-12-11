@@ -26,9 +26,9 @@ var videoExts = map[string]bool{
 
 // Scanner gleicht MediaRoot mit der Datenbank ab.
 type Scanner struct {
-	DB                 *db.DB
+	DB        *db.DB
 	MediaRoot string
-	Log                *slog.Logger
+	Log       *slog.Logger
 	// OnDone wird von Loop nach jedem Scanlauf aufgerufen (auch bei Fehler), z. B. um die
 	// Vorschau-Warteschlange zu wecken. Optional.
 	OnDone func()
@@ -152,7 +152,7 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 			rel, _ := filepath.Rel(base, p)
 			rel = filepath.ToSlash(rel)
 			found[root]++
-			v, ok, err := s.DB.VideoByPath(root, rel)
+			v, ok, err := s.DB.ImageByPath(root, rel)
 			if err != nil {
 				return fmt.Errorf("Datenbank: %w", err)
 			}
@@ -176,7 +176,7 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 				res.Updated++
 			}
 			if v.Missing { // am alten Pfad wieder aufgetaucht
-				if err := s.DB.MoveVideo(v.ID, root, rel); err != nil {
+				if err := s.DB.MoveImage(v.ID, root, rel); err != nil {
 					return fmt.Errorf("Datenbank: %w", err)
 				}
 				if !changed {
@@ -190,7 +190,7 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 		}
 	}
 
-	// Vor dem Markieren: welche passenden Videos waren schon in einem früheren Lauf fehlend?
+	// Vor dem Markieren: welche passenden Bilder waren schon in einem früheren Lauf fehlend?
 	// Sie zählen in diesem Lauf nicht zu den neu fehlenden.
 	alreadyMissing := map[int64]bool{}
 	for i := range fresh {
@@ -216,7 +216,7 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 				return res, fmt.Errorf("Datenbank: %w", err)
 			}
 			if n > 0 {
-				log.Warn(fmt.Sprintf("Wurzelordner %q ist leer – nicht eingehängt? Videos bleiben erhalten", root), "wurzel", root, "videos", n)
+				log.Warn(fmt.Sprintf("Wurzelordner %q ist leer – nicht eingehängt? Bilder bleiben erhalten", root), "wurzel", root, "bilder", n)
 				res.SkippedRoots = append(res.SkippedRoots, root)
 				continue
 			}
@@ -229,7 +229,7 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 	}
 	sort.Strings(res.SkippedRoots)
 
-	// Phase 3: neue Pfade; erst jetzt sind verschobene Videos als fehlend bekannt.
+	// Phase 3: neue Pfade; erst jetzt sind verschobene Bilder als fehlend bekannt.
 	for _, f := range fresh {
 		if err := ctx.Err(); err != nil {
 			return res, err
@@ -238,10 +238,10 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 			if old, ok, err := s.DB.MissingByFingerprint(f.fp); err != nil {
 				return res, fmt.Errorf("Datenbank: %w", err)
 			} else if ok {
-				if err := s.DB.MoveVideo(old.ID, f.root, f.rel); err != nil {
+				if err := s.DB.MoveImage(old.ID, f.root, f.rel); err != nil {
 					return res, fmt.Errorf("Datenbank: %w", err)
 				}
-				log.Info("Video verschoben", "von", old.Root+"/"+old.RelPath, "nach", f.root+"/"+f.rel)
+				log.Info("Bild verschoben", "von", old.Root+"/"+old.RelPath, "nach", f.root+"/"+f.rel)
 				res.Moved++
 				if !alreadyMissing[old.ID] {
 					marked-- // in diesem Lauf als fehlend markiert und gleich wieder gefunden
@@ -249,22 +249,22 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 				continue
 			}
 		}
-		v := &db.Video{Root: f.root, RelPath: f.rel, Size: f.size, MTime: f.mtime, Fingerprint: f.fp}
+		v := &db.Image{Root: f.root, RelPath: f.rel, Size: f.size, MTime: f.mtime, Fingerprint: f.fp}
 		if f.fpErr != "" {
-			v.ProbeError = f.fpErr
+			v.ExifError = f.fpErr
 		} else {
 			info, perr := s.probe(ctx, f.abs)
 			if ctx.Err() != nil {
 				return res, ctx.Err()
 			}
 			if perr != "" {
-				v.ProbeError = perr
+				v.ExifError = perr
 				res.Errors++
 			} else {
 				v.Info = info
 			}
 		}
-		if err := s.DB.InsertVideo(v); err != nil {
+		if err := s.DB.InsertImage(v); err != nil {
 			return res, fmt.Errorf("Datenbank: %w", err)
 		}
 		res.Added++
@@ -286,20 +286,20 @@ func (s *Scanner) fingerprint(p string) (string, string) {
 }
 
 // probe liest die Medieninfos; Fehler kommen als Text zurück.
-func (s *Scanner) probe(ctx context.Context, p string) (media.VideoInfo, string) {
-	info, err := media.VideoInfo{}, errors.New("Bild-Analyse noch nicht umgesetzt (TODO(Task 4): exiftool)")
+func (s *Scanner) probe(ctx context.Context, p string) (media.Info, string) {
+	info, err := media.Info{}, errors.New("Bild-Analyse noch nicht umgesetzt (TODO(Task 4): exiftool)")
 	if err != nil {
 		s.logger().Warn("Probe fehlgeschlagen", "pfad", p, "fehler", err)
-		return media.VideoInfo{}, err.Error()
+		return media.Info{}, err.Error()
 	}
 	return info, ""
 }
 
 // inspect bildet Fingerabdruck und Probe für eine geänderte Datei.
-func (s *Scanner) inspect(ctx context.Context, p string) (string, media.VideoInfo, string) {
+func (s *Scanner) inspect(ctx context.Context, p string) (string, media.Info, string) {
 	fp, ferr := s.fingerprint(p)
 	if ferr != "" {
-		return "", media.VideoInfo{}, ferr
+		return "", media.Info{}, ferr
 	}
 	info, perr := s.probe(ctx, p)
 	return fp, info, perr

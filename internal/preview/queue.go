@@ -10,10 +10,7 @@ import (
 	"time"
 )
 
-const (
-	busyPoll = 2 * time.Second
-	idleWait = 10 * time.Second
-)
+const idleWait = 10 * time.Second
 
 // Queue arbeitet im Hintergrund alle Bilder mit ausstehender Vorschau ab.
 type Queue struct {
@@ -131,7 +128,7 @@ func (q *Queue) worker(ctx context.Context) {
 // process erzeugt die Vorschau; false heißt: Datenbank-Schreibfehler, der Worker soll pausieren.
 func (q *Queue) process(ctx context.Context, v db.Image) bool {
 	src := filepath.Join(q.MediaRoot, v.Root, filepath.FromSlash(v.RelPath))
-	err := q.Gen.Generate(ctx, src, v.Info, Dir(q.CacheDir, v.ID))
+	err := q.Gen.Generate(ctx, src, Dir(q.CacheDir, v.ID))
 	state, msg := "done", ""
 	switch {
 	case err == nil:

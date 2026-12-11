@@ -29,7 +29,7 @@ type fakeMaker struct {
 	failName string
 }
 
-func (f *fakeMaker) Generate(ctx context.Context, src string, info media.Info, outDir string) error {
+func (f *fakeMaker) Generate(ctx context.Context, src string, outDir string) error {
 	f.mu.Lock()
 	if f.active == nil {
 		f.active = map[string]int{}

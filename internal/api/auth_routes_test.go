@@ -52,7 +52,7 @@ func TestProtectedRouteNeedsSession(t *testing.T) {
 	cs := login.Result().Cookies()
 	require.Len(t, cs, 1)
 	c := cs[0]
-	assert.Equal(t, "vh_session", c.Name)
+	assert.Equal(t, "ph_session", c.Name)
 	assert.True(t, c.HttpOnly)
 	assert.Equal(t, http.SameSiteLaxMode, c.SameSite)
 	assert.Equal(t, "/", c.Path)

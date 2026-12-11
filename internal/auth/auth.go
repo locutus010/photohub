@@ -16,7 +16,7 @@ import (
 
 const (
 	// CookieName ist der Name des Sitzungs-Cookies.
-	CookieName = "vh_session"
+	CookieName = "ph_session"
 	// SessionLifetime ist die Gültigkeit einer Sitzung.
 	SessionLifetime = 180 * 24 * time.Hour
 

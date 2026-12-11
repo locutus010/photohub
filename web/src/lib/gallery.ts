@@ -1,12 +1,12 @@
 import { writable, type Readable } from 'svelte/store';
-import type { VideoDTO } from './api';
+import type { ImageDTO } from './api';
 
 export const PAGE_SIZE = 60;
 /** Höchstes Limit, das der Server je Anfrage erlaubt. */
 const MAX_LIMIT = 200;
 
-export type FetchPage = (offset: number, limit?: number) => Promise<{ items: VideoDTO[]; total: number }>;
-export type GalleryState = { items: VideoDTO[]; total: number; loading: boolean; error: string };
+export type FetchPage = (offset: number, limit?: number) => Promise<{ items: ImageDTO[]; total: number }>;
+export type GalleryState = { items: ImageDTO[]; total: number; loading: boolean; error: string };
 export type Gallery = Readable<GalleryState> & {
   loadMore: () => Promise<void>;
   /** Verwirft Liste und laufende Antworten; optional mit neuer Abfrage. */
@@ -16,7 +16,7 @@ export type Gallery = Readable<GalleryState> & {
   /** Wie refresh, aber nur, wenn ein geladener Eintrag noch auf seine Vorschau wartet. */
   refreshPending: () => Promise<void>;
   /** Ersetzt den geladenen Eintrag mit derselben ID. */
-  patch: (video: VideoDTO) => void;
+  patch: (image: ImageDTO) => void;
 };
 
 const EMPTY: GalleryState = { items: [], total: 0, loading: false, error: '' };
@@ -65,7 +65,7 @@ export function createGallery(initial: FetchPage): Gallery {
       await before;
       if (gen !== generation) return;
       const want = Math.max(state.items.length, PAGE_SIZE);
-      const items: VideoDTO[] = [];
+      const items: ImageDTO[] = [];
       let total = 0;
       try {
         while (items.length < want) {
@@ -92,9 +92,9 @@ export function createGallery(initial: FetchPage): Gallery {
     return refresh();
   }
 
-  function patch(video: VideoDTO) {
-    if (!state.items.some((v) => v.id === video.id)) return;
-    set({ ...state, items: state.items.map((v) => (v.id === video.id ? video : v)) });
+  function patch(image: ImageDTO) {
+    if (!state.items.some((v) => v.id === image.id)) return;
+    set({ ...state, items: state.items.map((v) => (v.id === image.id ? image : v)) });
   }
 
   function reset(next?: FetchPage) {

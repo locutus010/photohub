@@ -1,15 +1,18 @@
 import type { Sort } from './route';
 
-export type VideoDTO = {
+export type GPS = { lat: number; lon: number; alt: number | null };
+export type ImageDTO = {
   id: number; root: string; dir: string; name: string; size: number; mtime: string;
-  duration: number; width: number; height: number;
-  videoCodec: string; audioCodec: string; container: string; hdr: string; is4k: boolean;
-  rating: number; favorite: boolean; position: number; lastWatched: string | null; watched: boolean;
-  tags: string[]; previewState: string; probeError: string;
+  format: string; width: number; height: number;
+  takenRaw: string; make: string; model: string; lens: string;
+  fNumber: number; exposureTime: number; iso: number; focalLength: number;
+  flash: boolean | null; gps: GPS | null;
+  rating: number; favorite: boolean; lastViewed: string | null;
+  tags: string[]; previewState: string; exifError: string;
 };
 export type FolderNode = { name: string; root: string; dir: string; count: number; children: FolderNode[] };
 export type AuthState = { authenticated: boolean; setupRequired: boolean };
-export type VideoList = { items: VideoDTO[]; total: number };
+export type ImageList = { items: ImageDTO[]; total: number };
 export type TagCount = { name: string; count: number };
 export type Status = {
   scan: {
@@ -17,16 +20,8 @@ export type Status = {
     result: { added: number; updated: number; moved: number; missing: number; errors: number; skippedRoots: string[] } | null;
   };
   previews: { pending: number; done: number; failed: number };
-  gpu: boolean;
 };
-export type Caps = {
-  H264: boolean; HEVC: boolean; AV1: boolean; VP9: boolean;
-  AAC: boolean; MP3: boolean; Opus: boolean; FLAC: boolean; AC3: boolean; EAC3: boolean; HDR: boolean;
-};
-export type PlayResponse = {
-  mode: 'direct' | 'remux' | 'transcode'; session: string; url: string; tonemap: boolean; hdr: boolean;
-};
-export type VideoQuery = {
+export type ImageQuery = {
   root?: string; dir?: string; q?: string; tag?: string; minRating?: number;
   favorite?: boolean; recent?: boolean; sort?: Sort; order?: 'asc' | 'desc'; offset?: number; limit?: number;
 };
@@ -90,7 +85,7 @@ export const login = (password: string) => request<void>('POST', '/api/login', {
 export const logout = () => request<void>('POST', '/api/logout');
 export const getFolders = () => request<FolderNode[]>('GET', '/api/folders');
 
-export function listVideos(q: VideoQuery = {}): Promise<VideoList> {
+function queryString(q: Omit<ImageQuery, 'offset' | 'limit'> & { offset?: number; limit?: number }): string {
   const p = new URLSearchParams();
   if (q.root) p.set('root', q.root);
   if (q.dir) p.set('dir', q.dir);
@@ -104,18 +99,22 @@ export function listVideos(q: VideoQuery = {}): Promise<VideoList> {
   if (q.offset) p.set('offset', String(q.offset));
   if (q.limit) p.set('limit', String(q.limit));
   const qs = p.toString();
-  return request<VideoList>('GET', '/api/videos' + (qs ? '?' + qs : ''));
+  return qs ? '?' + qs : '';
 }
-export const getVideo = (id: number) => request<VideoDTO>('GET', `/api/videos/${id}`);
-export const patchVideo = (id: number, patch: { rating?: number; favorite?: boolean }) =>
-  request<VideoDTO>('PATCH', `/api/videos/${id}`, patch);
-export const putTags = (id: number, tags: string[]) => request<VideoDTO>('PUT', `/api/videos/${id}/tags`, { tags });
-export const saveProgress = (id: number, position: number, duration: number) =>
-  // keepalive: die letzte Speicherung beim Schließen des Tabs geht nicht verloren.
-  request<void>('POST', `/api/videos/${id}/progress`, { position, duration }, { keepalive: true });
+
+export const listImages = (q: ImageQuery = {}) => request<ImageList>('GET', '/api/images' + queryString(q));
+/** Alle IDs der Abfrage in Anzeigereihenfolge (Offset und Limit entfallen). */
+export async function listIds(q: Omit<ImageQuery, 'offset' | 'limit'> = {}): Promise<number[]> {
+  const r = await request<{ ids: number[] }>('GET', '/api/images/ids' + queryString(q));
+  return r.ids;
+}
+export const getImage = (id: number) => request<ImageDTO>('GET', `/api/images/${id}`);
+export const patchImage = (id: number, patch: { rating?: number; favorite?: boolean }) =>
+  request<ImageDTO>('PATCH', `/api/images/${id}`, patch);
+export const putTags = (id: number, tags: string[]) => request<ImageDTO>('PUT', `/api/images/${id}/tags`, { tags });
+export const markViewed = (id: number) => request<void>('POST', `/api/images/${id}/viewed`);
 export const getTags = () => request<TagCount[]>('GET', '/api/tags');
 export const getStatus = () => request<Status>('GET', '/api/status');
 export const triggerScan = () => request<void>('POST', '/api/scan');
-export const play = (id: number, caps: Partial<Caps>, force?: 'original' | 'sdr') =>
-  request<PlayResponse>('POST', `/api/play/${id}`, { caps, force: force ?? '' });
-export const stopPlay = (session: string) => request<void>('DELETE', `/api/play/${encodeURIComponent(session)}`);
+export const thumbUrl = (id: number) => `/api/images/${id}/thumb`;
+export const fileUrl = (id: number) => `/api/images/${id}/file`;

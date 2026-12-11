@@ -4,7 +4,7 @@ import { parseRoute, routeToUrl, viewChange, type RouteState } from './route';
 test('roundtrip folder route', () => {
   const s: RouteState = {
     view: { kind: 'folder', root: 'Filme', dir: 'Urlaub 2024/ä#1' },
-    q: 'strand & meer?', tag: 'nacht', minRating: 3, sort: 'date', order: 'desc', video: 12,
+    q: 'strand & meer?', tag: 'nacht', minRating: 3, sort: 'taken', order: 'desc', image: 12,
   };
   const url = routeToUrl(s);
   expect(url.startsWith('/folder/Filme/Urlaub%202024/')).toBe(true);
@@ -12,7 +12,7 @@ test('roundtrip folder route', () => {
 });
 
 test('roundtrip root folder without subdir', () => {
-  const s: RouteState = { view: { kind: 'folder', root: 'Filme', dir: '' }, q: '', tag: '', minRating: 0, sort: 'name', order: 'asc', video: null };
+  const s: RouteState = { view: { kind: 'folder', root: 'Filme', dir: '' }, q: '', tag: '', minRating: 0, sort: 'name', order: 'asc', image: null };
   expect(routeToUrl(s)).toBe('/folder/Filme');
   expect(parseRoute(new URL('http://x/folder/Filme'))).toEqual(s);
 });
@@ -25,15 +25,15 @@ test('search without folder is all view', () => {
 
 test('defaults', () => {
   expect(parseRoute(new URL('http://x/'))).toEqual({
-    view: { kind: 'all' }, q: '', tag: '', sort: 'name', order: 'asc', minRating: 0, video: null,
+    view: { kind: 'all' }, q: '', tag: '', sort: 'name', order: 'asc', minRating: 0, image: null,
   });
 });
 
 test('favorites, recent and garbage values', () => {
   expect(parseRoute(new URL('http://x/favorites')).view).toEqual({ kind: 'favorites' });
   expect(parseRoute(new URL('http://x/recent')).view).toEqual({ kind: 'recent' });
-  const r = parseRoute(new URL('http://x/?sort=bogus&order=up&minRating=x&video=abc'));
-  expect(r).toMatchObject({ sort: 'name', order: 'asc', minRating: 0, video: null });
+  const r = parseRoute(new URL('http://x/?sort=bogus&order=up&minRating=x&image=abc'));
+  expect(r).toMatchObject({ sort: 'name', order: 'asc', minRating: 0, image: null });
 });
 
 test('folder and search: search wins only without folder', () => {
@@ -47,7 +47,7 @@ test('malformed percent-encoding falls back to all view', () => {
 
 test('recent view defaults to last watched, newest first', () => {
   const r = parseRoute(new URL('http://x/recent'));
-  expect(r).toMatchObject({ sort: 'watched', order: 'desc' });
+  expect(r).toMatchObject({ sort: 'viewed', order: 'desc' });
   expect(routeToUrl(r)).toBe('/recent');
   const byName = parseRoute(new URL('http://x/recent?sort=name&order=asc'));
   expect(byName).toMatchObject({ sort: 'name', order: 'asc' });
@@ -55,10 +55,18 @@ test('recent view defaults to last watched, newest first', () => {
 });
 
 test('viewChange resets sorting when entering or leaving recent', () => {
-  const all = parseRoute(new URL('http://x/?sort=date&order=desc'));
-  expect(viewChange(all, { kind: 'recent' })).toEqual({ view: { kind: 'recent' }, q: '', video: null, sort: 'watched', order: 'desc' });
-  expect(viewChange(all, { kind: 'favorites' })).toEqual({ view: { kind: 'favorites' }, q: '', video: null });
+  const all = parseRoute(new URL('http://x/?sort=taken&order=desc'));
+  expect(viewChange(all, { kind: 'recent' })).toEqual({ view: { kind: 'recent' }, q: '', image: null, sort: 'viewed', order: 'desc' });
+  expect(viewChange(all, { kind: 'favorites' })).toEqual({ view: { kind: 'favorites' }, q: '', image: null });
   const recent = parseRoute(new URL('http://x/recent'));
   expect(viewChange(recent, { kind: 'folder', root: 'A', dir: '' }))
-    .toEqual({ view: { kind: 'folder', root: 'A', dir: '' }, q: '', video: null, sort: 'name', order: 'asc' });
+    .toEqual({ view: { kind: 'folder', root: 'A', dir: '' }, q: '', image: null, sort: 'name', order: 'asc' });
+});
+
+test('new sort values parse, old ones fall back', () => {
+  for (const v of ['name', 'taken', 'date', 'rating', 'viewed']) {
+    expect(parseRoute(new URL(`http://x/?sort=${v}`)).sort).toBe(v);
+  }
+  expect(parseRoute(new URL('http://x/?sort=duration')).sort).toBe('name');
+  expect(routeToUrl({ ...parseRoute(new URL('http://x/')), image: 5 })).toBe('/?image=5');
 });

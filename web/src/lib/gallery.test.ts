@@ -1,9 +1,9 @@
 import { expect, test, vi, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
 import { createGallery, PAGE_SIZE, saveScroll, loadScroll } from './gallery';
-import type { VideoDTO } from './api';
+import type { ImageDTO } from './api';
 
-const vid = (id: number) => ({ id, name: `v${id}` }) as VideoDTO;
+const vid = (id: number) => ({ id, name: `v${id}` }) as ImageDTO;
 const TOTAL = 130;
 function pager(total = TOTAL) {
   return vi.fn(async (offset: number) => ({
@@ -66,22 +66,22 @@ test('scroll position is stored per route key', () => {
 });
 
 // Liefert die Liste `rows()` seitenweise und beachtet das Limit.
-function listPager(rows: () => VideoDTO[]) {
+function listPager(rows: () => ImageDTO[]) {
   return vi.fn(async (offset: number, limit = PAGE_SIZE) => {
     const all = rows();
     return { items: all.slice(offset, offset + limit), total: all.length };
   });
 }
-const many = (n: number, extra: Partial<VideoDTO> = {}) =>
-  Array.from({ length: n }, (_, i) => ({ ...vid(i + 1), ...extra }) as VideoDTO);
+const many = (n: number, extra: Partial<ImageDTO> = {}) =>
+  Array.from({ length: n }, (_, i) => ({ ...vid(i + 1), ...extra }) as ImageDTO);
 
 test('patch replaces the matching item only', async () => {
   const g = createGallery(listPager(() => many(3)));
   await g.loadMore();
-  g.patch({ ...vid(2), rating: 4, favorite: true, position: 30 } as VideoDTO);
+  g.patch({ ...vid(2), rating: 4, favorite: true } as ImageDTO);
   expect(get(g).items.map((v) => v.rating)).toEqual([undefined, 4, undefined]);
-  expect(get(g).items[1]).toMatchObject({ id: 2, favorite: true, position: 30 });
-  g.patch({ ...vid(99), rating: 5 } as VideoDTO); // nicht geladen: nichts passiert
+  expect(get(g).items[1]).toMatchObject({ id: 2, favorite: true });
+  g.patch({ ...vid(99), rating: 5 } as ImageDTO); // nicht geladen: nichts passiert
   expect(get(g).items.map((v) => v.id)).toEqual([1, 2, 3]);
 });
 
@@ -106,7 +106,7 @@ test('refresh reloads all loaded items in place without loading state', async ()
 });
 
 test('refresh of an empty list loads the first page (fresh install after first scan)', async () => {
-  let rows: VideoDTO[] = [];
+  let rows: ImageDTO[] = [];
   const g = createGallery(listPager(() => rows));
   await g.loadMore();
   expect(get(g).total).toBe(0);
@@ -153,7 +153,7 @@ test('refreshPending only fetches while a loaded item awaits its preview', async
   await g.loadMore();
   await g.refreshPending();
   expect(fetchPage).toHaveBeenCalledTimes(1);
-  rows = [...rows.slice(0, 2), { ...vid(3), previewState: 'pending' } as VideoDTO];
+  rows = [...rows.slice(0, 2), { ...vid(3), previewState: 'pending' } as ImageDTO];
   await g.refresh();
   rows = many(3, { previewState: 'done' });
   await g.refreshPending();

@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { getFolders, getVideo, listVideos, onUnauthorized, login, patchVideo, saveProgress, whenWritesSettled } from './api';
+import { getFolders, getImage, listImages, listIds, onUnauthorized, login, patchImage, whenWritesSettled } from './api';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -21,20 +21,28 @@ test('login 401 (wrong password) does not emit unauthorized', async () => {
   off();
 });
 
-test('listVideos builds query string', async () => {
+test('listImages builds query string', async () => {
   const f = vi.fn(async () => new Response('{"items":[],"total":0}'));
   vi.stubGlobal('fetch', f);
-  await listVideos({ root: 'Filme', dir: 'a b', q: 'x&y', sort: 'date', order: 'desc', favorite: true, offset: 60 });
+  await listImages({ root: 'Fotos', dir: 'a b', q: 'x&y', sort: 'taken', order: 'desc', favorite: true, offset: 60 });
   const url = (f.mock.calls as unknown as [string][])[0][0];
-  expect(url).toBe('/api/videos?root=Filme&dir=a+b&q=x%26y&favorite=1&sort=date&order=desc&offset=60');
+  expect(url).toBe('/api/images?root=Fotos&dir=a+b&q=x%26y&favorite=1&sort=taken&order=desc&offset=60');
+});
+
+test('listIds builds query string and unwraps ids', async () => {
+  const f = vi.fn(async () => new Response('{"ids":[3,1,2]}'));
+  vi.stubGlobal('fetch', f);
+  const ids = await listIds({ tag: 'urlaub', recent: true, minRating: 2 });
+  expect((f.mock.calls as unknown as [string][])[0][0]).toBe('/api/images/ids?tag=urlaub&minRating=2&recent=1');
+  expect(ids).toEqual([3, 1, 2]);
 });
 
 test('whenWritesSettled waits for running writes, not for reads', async () => {
   const releases: (() => void)[] = [];
   vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((res) => releases.push(() => res(new Response(null, { status: 204 }))))));
-  const read = getVideo(1).catch(() => {});
-  const write = saveProgress(1, 10, 100);
-  const write2 = patchVideo(1, { rating: 3 }).catch(() => {});
+  const read = getImage(1).catch(() => {});
+  const write = patchImage(1, { favorite: true });
+  const write2 = patchImage(1, { rating: 3 }).catch(() => {});
   let settled = false;
   const s = whenWritesSettled().then(() => (settled = true));
   await Promise.resolve();
@@ -49,15 +57,4 @@ test('whenWritesSettled waits for running writes, not for reads', async () => {
   releases[0]();
   await read;
   await whenWritesSettled(); // nichts offen: sofort erledigt
-});
-
-test('saveProgress survives closing the tab (keepalive)', async () => {
-  const f = vi.fn(async () => new Response(null, { status: 204 }));
-  vi.stubGlobal('fetch', f);
-  await saveProgress(3, 12.5, 100);
-  const [url, init] = (f.mock.calls as unknown as [string, RequestInit][])[0];
-  expect(url).toBe('/api/videos/3/progress');
-  expect(init).toMatchObject({ method: 'POST', keepalive: true, body: '{"position":12.5,"duration":100}' });
-  await getVideo(3).catch(() => {});
-  expect((f.mock.calls as unknown as [string, RequestInit][])[1][1].keepalive).toBeFalsy();
 });

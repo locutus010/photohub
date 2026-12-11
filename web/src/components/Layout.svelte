@@ -6,8 +6,7 @@
   import Sidebar from './Sidebar.svelte';
   import Gallery from './Gallery.svelte';
   import StatusBadge from './StatusBadge.svelte';
-  import PlayerOverlay from './PlayerOverlay.svelte';
-
+  
   let { onloggedout }: { onloggedout: () => void } = $props();
   let folders = $state<FolderNode[]>([]);
   let lastStatus: Status | null = null;
@@ -37,20 +36,16 @@
     }
   }
 
-  // Wurde das Video aus der Galerie geöffnet, führt Schließen per Verlauf zurück (wie „Zurück“);
-  // bei direkt aufgerufener Adresse wird der Eintrag ersetzt, statt die Seite zu verlassen.
-  let openedInApp = false;
-  let lastVideo: number | null = $route.video;
+  // Schließt eine Bildansicht, meldet die Galerie das Bild zum Aktualisieren.
+  let lastImage: number | null = $route.image;
   $effect(() => {
-    const v = $route.video;
-    if (v !== null && lastVideo === null) openedInApp = true;
-    if (v === null) openedInApp = false;
-    if (lastVideo !== null && v !== lastVideo) gallery?.videoClosed(lastVideo);
-    lastVideo = v;
+    const v = $route.image;
+    if (lastImage !== null && v !== lastImage) gallery?.imageClosed(lastImage);
+    lastImage = v;
   });
-  function closeVideo() {
-    if (openedInApp) history.back();
-    else navigate({ video: null }, true);
+
+  function onslideshow() {
+    // TODO(Task 10): Diashow starten
   }
 
   async function doLogout() {
@@ -68,14 +63,9 @@
   </header>
   <aside><Sidebar {folders} error={folderError} /></aside>
   <main>
-    <Gallery bind:this={gallery} />
+    <Gallery bind:this={gallery} {onslideshow} />
   </main>
 </div>
-{#if $route.video !== null}
-  {#key $route.video}
-    <PlayerOverlay id={$route.video} onclose={closeVideo} />
-  {/key}
-{/if}
 
 <style>
   .shell { height: 100%; display: grid; grid-template: 52px 1fr / 260px 1fr; }

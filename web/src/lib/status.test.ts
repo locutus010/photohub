@@ -3,7 +3,7 @@ import { statusChanges } from './status';
 import type { Status } from './api';
 
 const st = (running: boolean, lastRun: string | null, done = 0, failed = 0): Status => ({
-  scan: { running, lastRun, result: null }, previews: { pending: 0, done, failed }, gpu: false,
+  scan: { running, lastRun, result: null }, previews: { pending: 0, done, failed },
 });
 
 test('first status triggers nothing', () => {

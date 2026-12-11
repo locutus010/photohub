@@ -1,26 +1,26 @@
 import { writable, type Readable } from 'svelte/store';
 
-export type Sort = 'name' | 'date' | 'duration' | 'rating' | 'watched';
+export type Sort = 'name' | 'taken' | 'date' | 'rating' | 'viewed';
 export type View =
   | { kind: 'folder'; root: string; dir: string }
   | { kind: 'all' }
   | { kind: 'favorites' }
   | { kind: 'recent' };
 export type RouteState = {
-  view: View; q: string; tag: string; minRating: number; sort: Sort; order: 'asc' | 'desc'; video: number | null;
+  view: View; q: string; tag: string; minRating: number; sort: Sort; order: 'asc' | 'desc'; image: number | null;
 };
 
-const SORTS: Sort[] = ['name', 'date', 'duration', 'rating', 'watched'];
+const SORTS: Sort[] = ['name', 'taken', 'date', 'rating', 'viewed'];
 
 /** Standardsortierung einer Ansicht: „Zuletzt angesehen“ zeigt das neueste zuerst. */
 export function defaultSort(view: View): { sort: Sort; order: 'asc' | 'desc' } {
-  return view.kind === 'recent' ? { sort: 'watched', order: 'desc' } : { sort: 'name', order: 'asc' };
+  return view.kind === 'recent' ? { sort: 'viewed', order: 'desc' } : { sort: 'name', order: 'asc' };
 }
 
 /** Zustandsänderung für einen Ansichtswechsel; beim Betreten oder Verlassen von
  * „Zuletzt angesehen“ gilt wieder die Standardsortierung der Zielansicht. */
 export function viewChange(current: RouteState, view: View): Partial<RouteState> {
-  const patch: Partial<RouteState> = { view, q: '', video: null };
+  const patch: Partial<RouteState> = { view, q: '', image: null };
   if ((current.view.kind === 'recent') !== (view.kind === 'recent')) Object.assign(patch, defaultSort(view));
   return patch;
 }
@@ -42,7 +42,7 @@ export function parseRoute(url: URL): RouteState {
   const order = p.get('order');
   const def = defaultSort(view);
   const rating = Number(p.get('minRating'));
-  const video = Number(p.get('video'));
+  const image = Number(p.get('image'));
   return {
     view,
     q: p.get('q') ?? '',
@@ -50,7 +50,7 @@ export function parseRoute(url: URL): RouteState {
     minRating: Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : 0,
     sort: SORTS.includes(sort) ? sort : def.sort,
     order: order === 'desc' || order === 'asc' ? order : def.order,
-    video: p.get('video') !== null && Number.isInteger(video) && video > 0 ? video : null,
+    image: p.get('image') !== null && Number.isInteger(image) && image > 0 ? image : null,
   };
 }
 
@@ -70,7 +70,7 @@ export function routeToUrl(s: RouteState): string {
   const def = defaultSort(v);
   if (s.sort !== def.sort) p.set('sort', s.sort);
   if (s.order !== def.order) p.set('order', s.order);
-  if (s.video !== null) p.set('video', String(s.video));
+  if (s.image !== null) p.set('image', String(s.image));
   const qs = p.toString();
   return qs ? `${path}?${qs}` : path;
 }

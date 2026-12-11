@@ -34,7 +34,7 @@
   {#if folders.length}
     <FolderTree nodes={folders} />
   {:else if !error}
-    <p class="empty">Noch keine Ordner. Lege Videos in einen Unterordner von PH_MEDIA_ROOT.</p>
+    <p class="empty">Noch keine Ordner. Lege Bilder in einen Unterordner von PH_MEDIA_ROOT.</p>
   {/if}
 </nav>
 

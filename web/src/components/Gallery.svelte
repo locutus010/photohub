@@ -1,17 +1,18 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { getVideo, listVideos, whenWritesSettled } from '../lib/api';
+  import { getImage, listImages, whenWritesSettled } from '../lib/api';
   import { route, routeToUrl, type RouteState } from '../lib/route';
+  import { justify } from '../lib/justify';
   import { createGallery, loadScroll, PAGE_SIZE, saveScroll } from '../lib/gallery';
   import { toast } from '../lib/toast';
   import Toolbar from './Toolbar.svelte';
-  import VideoCard from './VideoCard.svelte';
+  import ImageCard from './ImageCard.svelte';
 
-  // Der Schlüssel ignoriert `video`, damit das Öffnen eines Videos die Liste nicht verwirft.
-  const keyOf = (r: RouteState) => routeToUrl({ ...r, video: null });
+  // Der Schlüssel ignoriert `image`, damit das Öffnen eines Bildes die Liste nicht verwirft.
+  const keyOf = (r: RouteState) => routeToUrl({ ...r, image: null });
   const queryFor = (r: RouteState) => (offset: number, limit = PAGE_SIZE) => {
     const v = r.view;
-    return listVideos({
+    return listImages({
       root: v.kind === 'folder' ? v.root : undefined,
       dir: v.kind === 'folder' ? v.dir : undefined,
       favorite: v.kind === 'favorites',
@@ -22,6 +23,7 @@
   };
 
   const gallery = createGallery(queryFor($route));
+  let { onslideshow }: { onslideshow?: () => void } = $props();
   let toolbar = $state<Toolbar>();
 
   /** Der Bestand hat sich geändert (Scan beendet): geladene Einträge still neu laden. */
@@ -34,9 +36,9 @@
     gallery.refreshPending();
   }
 
-  /** Der Player für `id` wurde geschlossen: Bewertung, Favorit, Fortschritt und Tags übernehmen. */
-  export async function videoClosed(id: number) {
-    await tick(); // der Player speichert beim Abbauen
+  /** Die Ansicht von `id` wurde geschlossen: Bewertung, Favorit und Tags übernehmen. */
+  export async function imageClosed(id: number) {
+    await tick(); // die Ansicht speichert beim Abbauen
     await whenWritesSettled();
     toolbar?.reloadTags();
     // In „Zuletzt angesehen“ ändert sich die Reihenfolge, sonst genügt die eine Karte.
@@ -45,7 +47,7 @@
       return;
     }
     try {
-      gallery.patch(await getVideo(id));
+      gallery.patch(await getImage(id));
     } catch { /* Karte bleibt wie sie ist */ }
   }
   let currentKey = keyOf($route);
@@ -57,6 +59,9 @@
 
   let currentLoaded = $state(false);
   const g = $derived($gallery);
+  // Breite des Rasters; die Kacheln werden in Zeilen gleicher Höhe angeordnet.
+  let gridWidth = $state(0);
+  const layout = $derived(justify(g.items.map((i) => ({ w: i.width, h: i.height })), gridWidth));
   const settled = $derived(g.total > 0 || (!g.loading && !g.error && currentLoaded));
 
   const title = $derived.by(() => {
@@ -64,7 +69,7 @@
     if (v.kind === 'favorites') return 'Favoriten';
     if (v.kind === 'recent') return 'Zuletzt angesehen';
     if (v.kind === 'folder') return [v.root, ...(v.dir ? v.dir.split('/') : [])].join(' / ');
-    return $route.q ? `Suche: ${$route.q}` : 'Alle Videos';
+    return $route.q ? `Suche: ${$route.q}` : 'Alle Bilder';
   });
 
   // Lädt die erste Seite und stellt die gespeicherte Position `target` wieder her.
@@ -141,19 +146,20 @@
 
 <section bind:this={root}>
   <h2>{title}</h2>
-  <Toolbar bind:this={toolbar} total={currentLoaded || g.total ? g.total : null} />
+  <Toolbar bind:this={toolbar} {onslideshow} total={currentLoaded || g.total ? g.total : null} />
   {#if g.error}
     <p class="msg err" role="alert">
       {g.error} <button type="button" onclick={() => gallery.loadMore()}>Erneut versuchen</button>
     </p>
   {/if}
-  <div class="grid">
-    {#each g.items as v (v.id)}
-      <VideoCard video={v} />
+  <div class="grid" bind:clientWidth={gridWidth} style:height={layout.height + 'px'}>
+    {#each layout.boxes as b (g.items[b.index].id)}
+      <ImageCard image={g.items[b.index]} width={b.width} height={b.height} x={b.x} y={b.y} />
     {/each}
   </div>
+  <!-- TODO(Task 8): ViewerOverlay für $route.image -->
   {#if settled && !g.loading && !g.error && g.items.length === 0}
-    <p class="msg">Keine Videos gefunden. Passe Suche oder Filter an.</p>
+    <p class="msg">Keine Bilder gefunden. Passe Suche oder Filter an.</p>
   {/if}
   {#if g.loading}<p class="msg" aria-live="polite">Lädt …</p>{/if}
   <div bind:this={sentinel} class="sentinel"></div>
@@ -162,7 +168,7 @@
 
 <style>
   h2 { margin: 0 0 14px; font-size: 20px; font-weight: 400; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 22px 18px; }
+  .grid { position: relative; }
   .msg { color: var(--text-faint); margin: 24px 0; }
   .err { color: var(--danger); }
   .err button { margin-left: 8px; background: var(--surface-hi); border: 1px solid var(--line); border-radius: var(--radius); padding: 3px 10px; }

@@ -180,3 +180,18 @@ test('setInterval ändert den Takt', async () => {
   expect(shown).toEqual([1, 2]);
   s.stop();
 });
+
+test('Pause während des Ladens überspringt das Zielbild nicht', async () => {
+  let release!: () => void;
+  const { s, shown } = setup([1, 2, 3], (id) => (id === 2 ? new Promise<void>((r) => (release = r)) : Promise.resolve()));
+  s.start();
+  await flush();
+  await vi.advanceTimersByTimeAsync(1000); // Wechsel zu 2 läuft, Laden hängt
+  s.pause();
+  release();
+  await flush();
+  s.resume();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(shown).toEqual([1, 2]);
+  s.stop();
+});

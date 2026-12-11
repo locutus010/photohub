@@ -105,7 +105,7 @@ export function createSlideshow(opts: {
 
   return {
     start() { stopped = false; paused = false; cur = pos = -1; void goTo(0, 1, true); },
-    pause() { if (stopped) return; paused = true; gen++; clearTimer(); },
+    pause() { if (stopped) return; paused = true; gen++; pos = cur; clearTimer(); }, // ein noch ladendes Ziel gilt nicht als gezeigt
     resume() {
       if (stopped || !paused) return;
       paused = false;

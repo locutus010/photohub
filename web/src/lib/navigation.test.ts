@@ -1,28 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { neighbor, needsMoreToFind } from './navigation';
+import { neighborId, positionOf } from './navigation';
 
-const items = [{ id: 10 }, { id: 20 }, { id: 30 }];
+const ids = [10, 20, 30];
 
-describe('neighbor', () => {
+describe('neighborId', () => {
   it('Mitte liefert den Nachbarn', () => {
-    expect(neighbor(items, 3, 20, 1)).toEqual({ id: 30 });
-    expect(neighbor(items, 3, 20, -1)).toEqual({ id: 10 });
-  });
-  it('letztes geladenes Element bei größerem total: needMore', () => {
-    expect(neighbor(items, 9, 30, 1)).toEqual({ needMore: true });
+    expect(neighborId(ids, 20, 1)).toBe(30);
+    expect(neighborId(ids, 20, -1)).toBe(10);
   });
   it('Ränder', () => {
-    expect(neighbor(items, 3, 30, 1)).toEqual({ edge: true });
-    expect(neighbor(items, 9, 10, -1)).toEqual({ edge: true });
+    expect(neighborId(ids, 30, 1)).toBeNull();
+    expect(neighborId(ids, 10, -1)).toBeNull();
   });
-  it('unbekannte ID', () => {
-    expect(neighbor(items, 3, 99, 1)).toEqual({ edge: true });
+  it('Bild nicht in der Liste: kein Nachbar in beide Richtungen', () => {
+    expect(neighborId(ids, 99, 1)).toBeNull();
+    expect(neighborId(ids, 99, -1)).toBeNull();
   });
+  it('leere Liste', () => expect(neighborId([], 10, 1)).toBeNull());
 });
 
-describe('needsMoreToFind', () => {
-  const items = [{ id: 1 }, { id: 2 }];
-  it('lädt nach, wenn das Bild fehlt und es mehr gibt', () => expect(needsMoreToFind(items, 10, 9)).toBe(true));
-  it('nicht, wenn das Bild geladen ist', () => expect(needsMoreToFind(items, 10, 2)).toBe(false));
-  it('nicht, wenn alles geladen ist', () => expect(needsMoreToFind(items, 2, 9)).toBe(false));
+describe('positionOf', () => {
+  it('Position und Anzahl', () => expect(positionOf(ids, 30)).toEqual({ index: 2, total: 3 }));
+  it('nicht enthalten', () => expect(positionOf(ids, 99)).toBeNull());
 });

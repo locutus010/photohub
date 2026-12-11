@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { fileUrl, getImage, markViewed, patchImage, putTags, type ImageDTO } from '../lib/api';
-  import { neighbor, needsMoreToFind } from '../lib/navigation';
+  import { neighborId, positionOf } from '../lib/navigation';
   import { navigate } from '../lib/route';
   import { optimisticField } from '../lib/optimistic';
   import { showToast } from '../lib/toast';
@@ -12,11 +12,14 @@
   import ExifDetails from './ExifDetails.svelte';
   import MapView from './MapView.svelte';
 
-  let { id, items, total, loadMore, onclose, onslideshow, fromSlideshow = false }: {
+  let { id, items, loadIds, listVersion = 0, onclose, onslideshow, fromSlideshow = false }: {
     id: number;
+    /** Geladene Galerie-Einträge; nur Ersatz, falls die ID-Liste nicht geladen werden kann. */
     items: { id: number }[];
-    total: number;
-    loadMore: () => Promise<void>;
+    /** Alle IDs der aktuellen Ansicht in Anzeigereihenfolge. */
+    loadIds: () => Promise<number[]>;
+    /** Wird erhöht, wenn sich der Bestand geändert hat: die ID-Liste wird neu geladen. */
+    listVersion?: number;
     onclose: () => void;
     /** Leertaste: Diashow ab diesem Bild. */
     onslideshow?: (startId: number) => void;
@@ -75,25 +78,35 @@
     });
   });
 
+  // Geblättert wird in der ID-Liste der Ansicht, nicht in den geladenen Galerie-Einträgen:
+  // ein Bild tief in der Liste braucht so kein Nachladen der Galerie. Ein Bild, das nicht in
+  // der Liste steht (alte Adresse, herausgefiltert), wird gezeigt; Blättern endet dann dort.
+  let ids = $state.raw<number[] | null>(null);
+  let idsPromise: Promise<number[]> = Promise.resolve([]);
+  $effect(() => {
+    void listVersion;
+    // untrack: loadIds liest die Route, die sich mit jedem Bild ändert.
+    const p = untrack(() => loadIds()).catch(() => untrack(() => items.map((it) => it.id)));
+    idsPromise = p;
+    p.then((v) => { if (idsPromise === p && !destroyed) ids = v; });
+  });
+  const pos = $derived(ids ? positionOf(ids, id) : null);
+  const hasPrev = $derived(!!pos && pos.index > 0);
+  const hasNext = $derived(!!pos && pos.index < pos.total - 1);
+
   // Die direkten Nachbarn werden vorab geladen.
   const preloaded: HTMLImageElement[] = [];
   $effect(() => {
     preloaded.length = 0;
+    if (!ids) return;
     for (const dir of [1, -1] as const) {
-      const n = neighbor(items, total, id, dir);
-      if ('id' in n) {
+      const n = neighborId(ids, id, dir);
+      if (n !== null) {
         const p = new Image();
-        p.src = fileUrl(n.id);
+        p.src = fileUrl(n);
         preloaded.push(p);
       }
     }
-  });
-
-  const index = $derived(items.findIndex((it) => it.id === id));
-
-  // Per Adresse geöffnet und noch nicht geladen: nachladen, bis das Bild in der Liste steht.
-  $effect(() => {
-    if (needsMoreToFind(items, total, id)) loadMore().catch(() => { /* Fehler zeigt die Galerie */ });
   });
 
   let busy = false;
@@ -101,20 +114,14 @@
     if (busy) return;
     busy = true;
     try {
-      let n = neighbor(items, total, id, dir);
-      if ('needMore' in n) {
-        await loadMore();
-        await tick();
-        n = neighbor(items, total, id, dir);
-      }
+      const list = ids ?? (await idsPromise);
+      const n = neighborId(list, id, dir);
       // Ersetzen statt anfügen: „Zurück“ führt aus der Ansicht, nicht zum vorigen Bild.
-      if ('id' in n && !destroyed) navigate({ image: n.id }, true);
+      if (n !== null && !destroyed) navigate({ image: n }, true);
     } finally {
       busy = false;
     }
   }
-  const hasPrev = $derived('id' in neighbor(items, total, id, -1));
-  const hasNext = $derived.by(() => !('edge' in neighbor(items, total, id, 1)));
 
   onMount(() => dialog?.focus());
   onDestroy(() => {
@@ -222,7 +229,7 @@
       </svg>
     </button>
   {/if}
-  {#if index >= 0}<p class="counter" aria-live="polite">{index + 1} / {total}</p>{/if}
+  {#if pos}<p class="counter" aria-live="polite">{pos.index + 1} / {pos.total}</p>{/if}
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div bind:this={stage} class="stage" class:zoomed={zoom.scale > 1}

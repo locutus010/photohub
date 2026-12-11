@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { getImage, listImages, whenWritesSettled } from '../lib/api';
+  import { getImage, listIds, listImages, whenWritesSettled } from '../lib/api';
   import { route, routeToUrl, type RouteState } from '../lib/route';
   import { justify } from '../lib/justify';
+  import { visibleRange } from '../lib/virtual';
   import { createGallery, loadScroll, PAGE_SIZE, queryFromRoute, saveScroll } from '../lib/gallery';
   import { toast } from '../lib/toast';
   import Toolbar from './Toolbar.svelte';
@@ -31,7 +32,11 @@
   /** Der Bestand hat sich geändert (Scan beendet): geladene Einträge still neu laden. */
   export function libraryChanged() {
     gallery.refresh();
+    listVersion++;
   }
+  // Zähler für die Bildansicht: ihre ID-Liste wird nach Änderungen am Bestand neu geladen.
+  let listVersion = $state(0);
+  const loadIds = () => listIds(queryFromRoute($route));
 
   /** Weitere Vorschauen sind fertig: wartende Karten aktualisieren. */
   export function previewsProgressed() {
@@ -64,6 +69,21 @@
   // Breite des Rasters; die Kacheln werden in Zeilen gleicher Höhe angeordnet.
   let gridWidth = $state(0);
   const layout = $derived(justify(g.items.map((i) => ({ w: i.width, h: i.height })), gridWidth));
+  // Nur Kacheln im sichtbaren Bereich ±2 Bildschirmhöhen stehen im DOM; das Raster behält
+  // die volle Höhe, damit Bildlaufleiste und gespeicherte Position stimmen.
+  let grid = $state<HTMLElement>();
+  let view = $state({ top: 0, height: 0 }); // Ausschnitt relativ zur Oberkante des Rasters
+  function measure() {
+    if (!scroller || !grid) return;
+    const top = scroller.scrollTop - (grid.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop);
+    const height = scroller.clientHeight;
+    if (top !== view.top || height !== view.height) view = { top, height };
+  }
+  const visible = $derived.by(() => {
+    const h = view.height || window.innerHeight;
+    const r = visibleRange(layout.boxes, view.top - 2 * h, view.top + 3 * h);
+    return layout.boxes.slice(r.start, r.end);
+  });
   const settled = $derived(g.total > 0 || (!g.loading && !g.error && currentLoaded));
 
   const title = $derived.by(() => {
@@ -112,6 +132,15 @@
 
   onMount(() => {
     scroller = root?.closest('main') ?? null;
+    let vraf = 0;
+    const onview = () => {
+      if (vraf) return;
+      vraf = requestAnimationFrame(() => { vraf = 0; measure(); });
+    };
+    scroller?.addEventListener('scroll', onview, { passive: true });
+    const ro = new ResizeObserver(onview);
+    if (scroller) ro.observe(scroller);
+    measure();
     const onscroll = () => {
       if (restoring || raf) return;
       raf = requestAnimationFrame(() => {
@@ -127,7 +156,10 @@
     start(currentKey, loadScroll(currentKey));
     return () => {
       scroller?.removeEventListener('scroll', onscroll);
+      scroller?.removeEventListener('scroll', onview);
+      ro.disconnect();
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(vraf);
       io.disconnect();
     };
   });
@@ -154,13 +186,13 @@
       {g.error} <button type="button" onclick={() => gallery.loadMore()}>Erneut versuchen</button>
     </p>
   {/if}
-  <div class="grid" bind:clientWidth={gridWidth} style:height={layout.height + 'px'}>
-    {#each layout.boxes as b (g.items[b.index].id)}
+  <div class="grid" bind:this={grid} bind:clientWidth={gridWidth} style:height={layout.height + 'px'}>
+    {#each visible as b (g.items[b.index].id)}
       <ImageCard image={g.items[b.index]} width={b.width} height={b.height} x={b.x} y={b.y} />
     {/each}
   </div>
   {#if $route.image !== null}
-    <ViewerOverlay id={$route.image} items={g.items} total={g.total} loadMore={gallery.loadMore} {onclose} {onslideshow} {fromSlideshow} />
+    <ViewerOverlay id={$route.image} items={g.items} {loadIds} {listVersion} {onclose} {onslideshow} {fromSlideshow} />
   {/if}
   {#if settled && !g.loading && !g.error && g.items.length === 0}
     <p class="msg">Keine Bilder gefunden. Passe Suche oder Filter an.</p>

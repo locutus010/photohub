@@ -48,9 +48,12 @@ func MakeTestImage(t testing.TB, path string, o TestImageOpts) {
 	lw := o.Width / 2
 	run("vips", "black", w("l0.v"), fmt.Sprint(lw), fmt.Sprint(o.Height), "--bands", "3")
 	run("vips", "black", w("r0.v"), fmt.Sprint(o.Width-lw), fmt.Sprint(o.Height), "--bands", "3")
-	run("vips", "linear", w("l0.v"), w("l.v"), "1 1 1", "255 0 0")
-	run("vips", "linear", w("r0.v"), w("r.v"), "1 1 1", "0 0 255")
-	run("vips", "join", w("l.v"), w("r.v"), w("img.png"), "horizontal")
+	// Ausdrücklich 8 Bit sRGB statt Gleitkomma-„multiband“ (Ausgabe von linear ohne --uchar):
+	// Im Image (Debian trixie) war das Testbild damit schwarz, mit vips 8.15 nicht.
+	run("vips", "linear", w("l0.v"), w("l.v"), "1 1 1", "255 0 0", "--uchar")
+	run("vips", "linear", w("r0.v"), w("r.v"), "1 1 1", "0 0 255", "--uchar")
+	run("vips", "join", w("l.v"), w("r.v"), w("lr.v"), "horizontal")
+	run("vips", "copy", w("lr.v"), w("img.png"), "--interpretation", "srgb")
 
 	var out string
 	switch o.Format {

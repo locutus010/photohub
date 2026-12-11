@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ImageDTO } from './api';
 import {
-  detailRows, formatAperture, formatCoord, formatExposure, formatFocal, formatSize, formatTaken,
+  detailRows, formatAperture, formatCoord, formatExposure, formatFocal, formatSize, formatTaken, osmLink,
 } from './exif';
 
 const base: ImageDTO = {
@@ -61,5 +61,13 @@ describe('detailRows', () => {
     expect(rows.find((r) => r.label === 'Kamera')?.value).toBe('Canon EOS R5');
     expect(rows.find((r) => r.label === 'Blitz')?.value).toBe('ausgelöst');
     expect(rows.at(-1)).toEqual({ label: 'Fehler', value: 'kaputt' });
+  });
+});
+
+describe('osmLink', () => {
+  it('baut den OpenStreetMap-Link mit 5 Nachkommastellen', () => {
+    expect(osmLink(-33.8568, 151.2153)).toBe(
+      'https://www.openstreetmap.org/?mlat=-33.85680&mlon=151.21530#map=16/-33.85680/151.21530',
+    );
   });
 });

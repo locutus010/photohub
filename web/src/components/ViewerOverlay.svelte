@@ -10,6 +10,7 @@
   import FavoriteButton from './FavoriteButton.svelte';
   import TagEditor from './TagEditor.svelte';
   import ExifDetails from './ExifDetails.svelte';
+  import MapView from './MapView.svelte';
 
   let { id, items, total, loadMore, onclose, onslideshow }: {
     id: number;
@@ -245,7 +246,12 @@
         <TagEditor value={tags} onchange={setTags} />
       </div>
       <ExifDetails {image} />
-      <!-- TODO(Task 9): MapView -->
+      {#if image.gps}
+        <div class="place">
+          <h3>Ort</h3>
+          <MapView lat={image.gps.lat} lon={image.gps.lon} alt={image.gps.alt} visible={panelOpen} />
+        </div>
+      {/if}
     </section>
   {/if}
 </div>
@@ -288,6 +294,8 @@
   .main { min-width: 0; display: grid; gap: 8px; align-content: start; }
   h2 { margin: 0; font-size: 19px; font-weight: 400; overflow-wrap: anywhere; }
   .where { margin: -6px 0 0; color: var(--text-faint); font-size: 13px; overflow-wrap: anywhere; }
+  .place { min-width: 0; display: grid; gap: 8px; }
+  h3 { margin: 0; font-size: 12px; font-weight: 400; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.06em; }
   .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   @media (max-width: 760px) {
     /* Schmal: die Leiste liegt über dem Bild statt es zu verschieben. */

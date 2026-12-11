@@ -22,6 +22,10 @@ export const formatAperture = (f: number) => `f/${num(f, 1)}`;
 export const formatFocal = (mm: number) => `${num(mm, 1)} mm`;
 export const formatCoord = (lat: number, lon: number) => `${fixed(lat)}, ${fixed(lon)}`;
 
+/** Link auf die Position in OpenStreetMap (Punkt mit Dezimalpunkt, 5 Nachkommastellen). */
+export const osmLink = (lat: number, lon: number) =>
+  `https://www.openstreetmap.org/?mlat=${lat.toFixed(5)}&mlon=${lon.toFixed(5)}#map=16/${lat.toFixed(5)}/${lon.toFixed(5)}`;
+
 export function formatSize(bytes: number): string {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let n = bytes, i = 0;

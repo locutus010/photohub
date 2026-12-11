@@ -31,6 +31,9 @@ type HEICCache struct {
 	inflight map[int64]*heicRun
 }
 
+// heicTimeout begrenzt eine einzelne Umwandlung.
+const heicTimeout = 5 * time.Minute
+
 type heicRun struct {
 	done chan struct{}
 	path string
@@ -68,28 +71,33 @@ func (c *HEICCache) vipsConvert(ctx context.Context, src, dst string) error {
 // als srcMTime ist. Gleichzeitige Aufrufe für dieselbe id teilen sich einen Lauf.
 func (c *HEICCache) Get(ctx context.Context, id int64, src string, srcMTime time.Time) (string, error) {
 	c.mu.Lock()
-	if r, ok := c.inflight[id]; ok {
-		c.mu.Unlock()
-		select {
-		case <-r.done:
-			return r.path, r.err
-		case <-ctx.Done():
-			return "", ctx.Err()
+	r, ok := c.inflight[id]
+	if !ok {
+		r = &heicRun{done: make(chan struct{})}
+		if c.inflight == nil {
+			c.inflight = map[int64]*heicRun{}
 		}
+		c.inflight[id] = r
+		// Der Lauf gehört keinem einzelnen Aufrufer: bricht dieser ab, laufen die Wartenden weiter.
+		runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), heicTimeout)
+		go func() {
+			defer cancel()
+			defer func() {
+				c.mu.Lock()
+				delete(c.inflight, id)
+				c.mu.Unlock()
+				close(r.done)
+			}()
+			r.path, r.err = c.fetch(runCtx, id, src, srcMTime)
+		}()
 	}
-	r := &heicRun{done: make(chan struct{})}
-	if c.inflight == nil {
-		c.inflight = map[int64]*heicRun{}
+	c.mu.Unlock()
+	select {
+	case <-r.done:
+		return r.path, r.err
+	case <-ctx.Done():
+		return "", ctx.Err()
 	}
-	c.inflight[id] = r
-	c.mu.Unlock()
-
-	r.path, r.err = c.fetch(ctx, id, src, srcMTime)
-	c.mu.Lock()
-	delete(c.inflight, id)
-	c.mu.Unlock()
-	close(r.done)
-	return r.path, r.err
 }
 
 func (c *HEICCache) fetch(ctx context.Context, id int64, src string, srcMTime time.Time) (string, error) {

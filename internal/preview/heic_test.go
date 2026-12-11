@@ -156,3 +156,52 @@ func TestHEICNeverWritesNextToSource(t *testing.T) {
 	srcInfo2, _ := os.Stat(src)
 	assert.Equal(t, srcInfo.ModTime(), srcInfo2.ModTime())
 }
+
+func TestHEICCancelledLeaderDoesNotFailWaiters(t *testing.T) {
+	src := newHEIC(t, 200, 100, 0)
+	c := newCache(t, 1<<30)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	c.convert = func(ctx context.Context, s, dst string) error {
+		close(started)
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		return c.vipsConvert(ctx, s, dst)
+	}
+	mt := time.Now().Add(-time.Hour)
+	leaderCtx, cancel := context.WithCancel(context.Background())
+	leaderErr := make(chan error, 1)
+	go func() {
+		_, err := c.Get(leaderCtx, 1, src, mt)
+		leaderErr <- err
+	}()
+	<-started
+	type res struct {
+		p   string
+		err error
+	}
+	waiter := make(chan res, 1)
+	go func() {
+		p, err := c.Get(context.Background(), 1, src, mt)
+		waiter <- res{p, err}
+	}()
+	time.Sleep(50 * time.Millisecond) // Waiter hängt am laufenden Lauf
+	cancel()
+	select {
+	case err := <-leaderErr:
+		assert.ErrorIs(t, err, context.Canceled)
+	case <-time.After(5 * time.Second):
+		t.Fatal("abgebrochener Aufrufer kehrt nicht zurück")
+	}
+	close(release)
+	select {
+	case r := <-waiter:
+		require.NoError(t, r.err)
+		assert.True(t, isJPEG(t, r.p))
+	case <-time.After(10 * time.Second):
+		t.Fatal("Waiter bekommt kein Ergebnis")
+	}
+}

@@ -286,20 +286,20 @@ func (s *Scanner) fingerprint(p string) (string, string) {
 }
 
 // probe liest die Medieninfos; Fehler kommen als Text zurück.
-func (s *Scanner) probe(ctx context.Context, p string) (media.Info, string) {
-	info, err := media.Info{}, errors.New("Bild-Analyse noch nicht umgesetzt (TODO(Task 4): exiftool)")
+func (s *Scanner) probe(ctx context.Context, p string) (media.VideoInfo, string) {
+	info, err := media.VideoInfo{}, errors.New("Bild-Analyse noch nicht umgesetzt (TODO(Task 4): exiftool)")
 	if err != nil {
 		s.logger().Warn("Probe fehlgeschlagen", "pfad", p, "fehler", err)
-		return media.Info{}, err.Error()
+		return media.VideoInfo{}, err.Error()
 	}
 	return info, ""
 }
 
 // inspect bildet Fingerabdruck und Probe für eine geänderte Datei.
-func (s *Scanner) inspect(ctx context.Context, p string) (string, media.Info, string) {
+func (s *Scanner) inspect(ctx context.Context, p string) (string, media.VideoInfo, string) {
 	fp, ferr := s.fingerprint(p)
 	if ferr != "" {
-		return "", media.Info{}, ferr
+		return "", media.VideoInfo{}, ferr
 	}
 	info, perr := s.probe(ctx, p)
 	return fp, info, perr

@@ -22,7 +22,7 @@ func openTest(t *testing.T) *DB {
 func newVideo(root, rel, fp string) *Video {
 	return &Video{
 		Root: root, RelPath: rel, Size: 1234, MTime: time.Unix(1700000000, 123456789), Fingerprint: fp,
-		Info: media.Info{Duration: 12.5, Width: 3840, Height: 2160, VideoCodec: "hevc", AudioCodec: "aac",
+		Info: media.VideoInfo{Duration: 12.5, Width: 3840, Height: 2160, VideoCodec: "hevc", AudioCodec: "aac",
 			Container: "matroska", Bitrate: 9000000, PixFmt: "yuv420p10le", ColorTransfer: "smpte2084",
 			ColorPrimaries: "bt2020", HDR: media.HDR10, Interlaced: true},
 	}
@@ -143,7 +143,7 @@ func TestUpdateFileResetsPreview(t *testing.T) {
 	_, err := d.sql.Exec("UPDATE videos SET preview_state = 'done' WHERE id = ?", v.ID)
 	require.NoError(t, err)
 
-	info := media.Info{Duration: 99, Width: 1920, Height: 1080, VideoCodec: "h264"}
+	info := media.VideoInfo{Duration: 99, Width: 1920, Height: 1080, VideoCodec: "h264"}
 	mt := time.Unix(1800000000, 0)
 	require.NoError(t, d.UpdateFile(v.ID, 77, mt, "fp2", info, "kaputt"))
 	got, _, err := d.VideoByPath("Filme", "a.mkv")
@@ -287,7 +287,7 @@ func TestConcurrentWriters(t *testing.T) {
 	run(func(int) error { _, err := d.MarkMissingExcept("Filme", map[int64]bool{ids[0]: true}); return err })
 	run(func(i int) error { return d.SetSetting("k", fmt.Sprint(i)) })
 	run(func(i int) error {
-		return d.UpdateFile(ids[1], int64(i), time.Unix(int64(i), 0), "x", media.Info{}, "")
+		return d.UpdateFile(ids[1], int64(i), time.Unix(int64(i), 0), "x", media.VideoInfo{}, "")
 	})
 	for i := 0; i < 3; i++ {
 		require.NoError(t, <-errs)
@@ -361,7 +361,7 @@ func TestFinishPreviewIsConditional(t *testing.T) {
 	require.NoError(t, err)
 
 	// Datei ändert sich, während die Vorschau entsteht.
-	require.NoError(t, d.UpdateFile(v.ID, 10, time.Unix(6, 0), "fp2", media.Info{Duration: 9}, ""))
+	require.NoError(t, d.UpdateFile(v.ID, 10, time.Unix(6, 0), "fp2", media.VideoInfo{Duration: 9}, ""))
 	ok, err := d.FinishPreview(claimed, "done", "")
 	require.NoError(t, err)
 	assert.False(t, ok)

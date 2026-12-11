@@ -46,7 +46,7 @@ func (e *libEnv) do(method, path, body string) (int, []byte) {
 func (e *libEnv) add(t *testing.T, root, rel string) int64 {
 	t.Helper()
 	v := &db.Video{Root: root, RelPath: rel, Fingerprint: root + rel, MTime: time.Unix(1700000000, 0),
-		Info: media.Info{Duration: 60, Width: 3840, Height: 2160, VideoCodec: "hevc"}}
+		Info: media.VideoInfo{Duration: 60, Width: 3840, Height: 2160, VideoCodec: "hevc"}}
 	require.NoError(t, e.db.InsertVideo(v))
 	return v.ID
 }

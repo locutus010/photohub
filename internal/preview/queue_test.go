@@ -29,7 +29,7 @@ type fakeMaker struct {
 	failName string
 }
 
-func (f *fakeMaker) Generate(ctx context.Context, src string, info media.Info, outDir string) error {
+func (f *fakeMaker) Generate(ctx context.Context, src string, info media.VideoInfo, outDir string) error {
 	f.mu.Lock()
 	if f.active == nil {
 		f.active = map[string]int{}
@@ -64,7 +64,7 @@ func newQueueEnv(t *testing.T, names ...string) (*Queue, *fakeMaker, []int64) {
 	t.Cleanup(func() { d.Close() })
 	var ids []int64
 	for _, n := range names {
-		v := &db.Video{Root: "r", RelPath: n, Fingerprint: n, MTime: time.Unix(1700000000, 0), Info: media.Info{Duration: 30}}
+		v := &db.Video{Root: "r", RelPath: n, Fingerprint: n, MTime: time.Unix(1700000000, 0), Info: media.VideoInfo{Duration: 30}}
 		require.NoError(t, d.InsertVideo(v))
 		ids = append(ids, v.ID)
 	}
@@ -138,7 +138,7 @@ func TestQueueWakePicksUpNewVideos(t *testing.T) {
 	q, _, _ := newQueueEnv(t)
 	startQueue(t, q)
 	time.Sleep(100 * time.Millisecond)
-	v := &db.Video{Root: "r", RelPath: "neu.mp4", Fingerprint: "n", MTime: time.Unix(1, 0), Info: media.Info{Duration: 5}}
+	v := &db.Video{Root: "r", RelPath: "neu.mp4", Fingerprint: "n", MTime: time.Unix(1, 0), Info: media.VideoInfo{Duration: 5}}
 	require.NoError(t, q.DB.InsertVideo(v))
 	q.Wake()
 	require.Eventually(t, func() bool { _, d, _ := counts(t, q); return d == 1 }, 3*time.Second, 20*time.Millisecond,
@@ -185,7 +185,7 @@ func TestQueueSupersededByScanIsRequeued(t *testing.T) {
 	fm.started = make(chan string, 4)
 	startQueue(t, q)
 	<-fm.started // erster Lauf läuft
-	require.NoError(t, q.DB.UpdateFile(ids[0], 99, time.Unix(1700000999, 0), "neu", media.Info{Duration: 30}, ""))
+	require.NoError(t, q.DB.UpdateFile(ids[0], 99, time.Unix(1700000999, 0), "neu", media.VideoInfo{Duration: 30}, ""))
 	q.Wake()
 	require.Eventually(t, func() bool { return fm.callCount() == 2 }, 5*time.Second, 20*time.Millisecond,
 		"geänderte Datei muss erneut erzeugt werden")

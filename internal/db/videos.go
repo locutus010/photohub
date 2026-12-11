@@ -17,7 +17,7 @@ type Video struct {
 	Size          int64
 	MTime         time.Time
 	Fingerprint   string
-	Info          media.Info
+	Info          media.VideoInfo
 	ProbeError    string
 	Missing       bool
 	PreviewState  string // "pending" | "done" | "failed"
@@ -159,7 +159,7 @@ func (d *DB) InsertVideo(v *Video) error {
 
 // UpdateFile übernimmt geänderte Dateidaten und setzt die Vorschau auf "pending" zurück
 // (bei probeErr auf "failed").
-func (d *DB) UpdateFile(id int64, size int64, mtime time.Time, fp string, info media.Info, probeErr string) error {
+func (d *DB) UpdateFile(id int64, size int64, mtime time.Time, fp string, info media.VideoInfo, probeErr string) error {
 	state := "pending"
 	if probeErr != "" {
 		state = "failed"

@@ -1,0 +1,6 @@
+[
+ {"SourceFile": "/lib/a.jpg", "CreateDate": "2023:01:02 03:04:05", "LensID": "Canon EF 50mm f/1.8", "Lens": "50.0 mm", "ImageWidth": 100, "ImageHeight": 50},
+ {"SourceFile": "/lib/b.jpg", "Lens": "50.0 mm", "ImageWidth": "100", "ImageHeight": "50", "ISO": "200", "FNumber": "2.8"},
+ {"SourceFile": "/lib/c.jpg", "Error": "File format error"},
+ {"SourceFile": "/lib/d.jpg", "ImageWidth": 10, "ImageHeight": 20}
+]

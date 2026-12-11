@@ -13,8 +13,8 @@ const (
 	HLG     HDRKind = "hlg"
 )
 
-// Info ist die Videohub-Videoinfo (Altlast, siehe oben).
-type Info struct {
+// VideoInfo ist die Videohub-Videoinfo (Altlast, siehe oben).
+type VideoInfo struct {
 	Duration                          float64
 	VideoDuration                     float64
 	Width, Height                     int

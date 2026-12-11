@@ -32,7 +32,7 @@ func TestPreviewRoutes(t *testing.T) {
 	require.Equal(t, 204, do(h, "POST", "/api/setup", `{"password":"geheim1"}`, nil).Code)
 	cookie := do(h, "POST", "/api/login", `{"password":"geheim1"}`, nil).Result().Cookies()[0]
 
-	v := &db.Video{Root: "r", RelPath: "a.mp4", Fingerprint: "a", MTime: time.Unix(1, 0), Info: media.Info{Duration: 30}}
+	v := &db.Video{Root: "r", RelPath: "a.mp4", Fingerprint: "a", MTime: time.Unix(1, 0), Info: media.VideoInfo{Duration: 30}}
 	require.NoError(t, d.InsertVideo(v))
 	dir := preview.Dir(cache, v.ID)
 	require.NoError(t, os.MkdirAll(dir, 0o755))

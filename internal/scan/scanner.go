@@ -1,4 +1,4 @@
-// Package scan liest die Videoordner ein und gleicht sie mit der Datenbank ab.
+// Package scan liest die Bildordner ein und gleicht sie mit der Datenbank ab.
 // Dateien unter dem Medienordner werden ausschließlich gelesen.
 package scan
 
@@ -19,15 +19,14 @@ import (
 	"github.com/locutus010/photohub/internal/media"
 )
 
-var videoExts = map[string]bool{
-	".mp4": true, ".m4v": true, ".mkv": true, ".mpg": true, ".mpeg": true, ".avi": true,
-	".mov": true, ".wmv": true, ".webm": true, ".ts": true, ".m2ts": true, ".vob": true,
-}
+// skipDirs sind Ordner von NAS und Vorschauprogrammen, die nie eingelesen werden.
+var skipDirs = map[string]bool{"@eaDir": true, "#recycle": true, ".thumbnails": true}
 
 // Scanner gleicht MediaRoot mit der Datenbank ab.
 type Scanner struct {
 	DB        *db.DB
 	MediaRoot string
+	ExifTool  string
 	Log       *slog.Logger
 	// OnDone wird von Loop nach jedem Scanlauf aufgerufen (auch bei Fehler), z. B. um die
 	// Vorschau-Warteschlange zu wecken. Optional.
@@ -37,6 +36,9 @@ type Scanner struct {
 	running  bool
 	lastTime time.Time
 	last     Result
+
+	// readExif liest die EXIF-Daten; nil = media.ReadExif. Für Tests.
+	readExif func(ctx context.Context, exiftool string, paths []string) ([]media.ExifResult, error)
 }
 
 // Result fasst einen Lauf zusammen.
@@ -71,7 +73,10 @@ type newFile struct {
 	root, rel, abs string
 	size           int64
 	mtime          time.Time
+	id             int64  // 0 = neuer Pfad, sonst geändertes bekanntes Bild
 	fp, fpErr      string // Fingerabdruck bzw. Fehlertext
+	info           media.Info
+	exifErr        string
 }
 
 // Run scannt alle Wurzelordner. Zwei Läufe gleichzeitig sind nicht möglich.
@@ -107,7 +112,7 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 	}
 	var roots []string
 	for _, e := range entries {
-		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") { // Symlinks zeigen IsDir()==false
+		if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && !skipDirs[e.Name()] { // Symlinks zeigen IsDir()==false
 			roots = append(roots, e.Name())
 		}
 	}
@@ -136,13 +141,13 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 				return nil
 			}
 			name := d.Name()
-			if strings.HasPrefix(name, ".") {
+			if strings.HasPrefix(name, ".") || (d.IsDir() && skipDirs[name]) {
 				if d.IsDir() {
 					return fs.SkipDir
 				}
 				return nil
 			}
-			if d.IsDir() || !videoExts[strings.ToLower(filepath.Ext(name))] {
+			if d.IsDir() || !supported(name) {
 				return nil
 			}
 			st, err := os.Stat(p) // folgt Dateilinks; Verzeichnislinks werden verworfen
@@ -163,17 +168,7 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 			seen[root][v.ID] = true
 			changed := v.Size != st.Size() || !v.MTime.Equal(st.ModTime())
 			if changed {
-				fp, info, perr := s.inspect(ctx, p)
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				if perr != "" {
-					res.Errors++
-				}
-				if err := s.DB.UpdateFile(v.ID, st.Size(), st.ModTime(), fp, info, perr); err != nil {
-					return fmt.Errorf("Datenbank: %w", err)
-				}
-				res.Updated++
+				fresh = append(fresh, newFile{root: root, rel: rel, abs: p, size: st.Size(), mtime: st.ModTime(), id: v.ID})
 			}
 			if v.Missing { // am alten Pfad wieder aufgetaucht
 				if err := s.DB.MoveImage(v.ID, root, rel); err != nil {
@@ -190,14 +185,44 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 		}
 	}
 
-	// Vor dem Markieren: welche passenden Bilder waren schon in einem früheren Lauf fehlend?
-	// Sie zählen in diesem Lauf nicht zu den neu fehlenden.
-	alreadyMissing := map[int64]bool{}
+	// Fingerabdrücke und EXIF-Daten der neuen und geänderten Dateien; EXIF im Stapel.
 	for i := range fresh {
 		f := &fresh[i]
 		f.fp, f.fpErr = s.fingerprint(f.abs)
-		if f.fpErr != "" {
+	}
+	if err := s.loadExif(ctx, fresh); err != nil {
+		return res, err
+	}
+	for i := range fresh {
+		f := fresh[i]
+		if f.fpErr != "" || f.exifErr != "" {
 			res.Errors++
+		} else if f.info.Width == 0 || f.info.Height == 0 {
+			// exiftool kennt die Maße nicht (z. B. abgeschnittene Datei): aufnehmen, Maße bleiben 0.
+			log.Warn("Bildmaße nicht lesbar", "pfad", f.abs)
+			res.Errors++
+		}
+	}
+
+	// Geänderte bekannte Dateien übernehmen.
+	var added []newFile
+	for _, f := range fresh {
+		if f.id == 0 {
+			added = append(added, f)
+			continue
+		}
+		if err := s.DB.UpdateFile(f.id, f.size, f.mtime, f.fp, f.info, f.errText()); err != nil {
+			return res, fmt.Errorf("Datenbank: %w", err)
+		}
+		res.Updated++
+	}
+	fresh = added
+
+	// Vor dem Markieren: welche passenden Bilder waren schon in einem früheren Lauf fehlend?
+	// Sie zählen in diesem Lauf nicht zu den neu fehlenden.
+	alreadyMissing := map[int64]bool{}
+	for _, f := range fresh {
+		if f.fpErr != "" {
 			continue
 		}
 		if old, ok, err := s.DB.MissingByFingerprint(f.fp); err != nil {
@@ -249,21 +274,8 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 				continue
 			}
 		}
-		v := &db.Image{Root: f.root, RelPath: f.rel, Size: f.size, MTime: f.mtime, Fingerprint: f.fp}
-		if f.fpErr != "" {
-			v.ExifError = f.fpErr
-		} else {
-			info, perr := s.probe(ctx, f.abs)
-			if ctx.Err() != nil {
-				return res, ctx.Err()
-			}
-			if perr != "" {
-				v.ExifError = perr
-				res.Errors++
-			} else {
-				v.Info = info
-			}
-		}
+		v := &db.Image{Root: f.root, RelPath: f.rel, Size: f.size, MTime: f.mtime, Fingerprint: f.fp,
+			Info: f.info, ExifError: f.errText()}
 		if err := s.DB.InsertImage(v); err != nil {
 			return res, fmt.Errorf("Datenbank: %w", err)
 		}
@@ -285,24 +297,54 @@ func (s *Scanner) fingerprint(p string) (string, string) {
 	return fp, ""
 }
 
-// probe liest die Medieninfos; Fehler kommen als Text zurück.
-func (s *Scanner) probe(ctx context.Context, p string) (media.Info, string) {
-	info, err := media.Info{}, errors.New("Bild-Analyse noch nicht umgesetzt (TODO(Task 4): exiftool)")
-	if err != nil {
-		s.logger().Warn("Probe fehlgeschlagen", "pfad", p, "fehler", err)
-		return media.Info{}, err.Error()
-	}
-	return info, ""
+func supported(name string) bool {
+	_, ok := media.FormatOf(name)
+	return ok
 }
 
-// inspect bildet Fingerabdruck und Probe für eine geänderte Datei.
-func (s *Scanner) inspect(ctx context.Context, p string) (string, media.Info, string) {
-	fp, ferr := s.fingerprint(p)
-	if ferr != "" {
-		return "", media.Info{}, ferr
+func (f newFile) errText() string {
+	if f.fpErr != "" {
+		return f.fpErr
 	}
-	info, perr := s.probe(ctx, p)
-	return fp, info, perr
+	return f.exifErr
+}
+
+// loadExif liest die EXIF-Daten aller Dateien ohne Fingerabdruck-Fehler in Stapeln.
+// Fehler einzelner Dateien landen in exifErr; scheitert exiftool selbst, bricht der Scan ab.
+func (s *Scanner) loadExif(ctx context.Context, files []newFile) error {
+	var idx []int
+	var paths []string
+	for i := range files {
+		files[i].info.Format, _ = media.FormatOf(files[i].rel)
+		if files[i].fpErr == "" {
+			idx = append(idx, i)
+			paths = append(paths, files[i].abs)
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	read := s.readExif
+	if read == nil {
+		read = media.ReadExif
+	}
+	out, err := read(ctx, s.ExifTool, paths)
+	if err != nil {
+		return fmt.Errorf("EXIF lesen: %w", err)
+	}
+	if len(out) != len(paths) {
+		return fmt.Errorf("EXIF lesen: %d Antworten für %d Dateien", len(out), len(paths))
+	}
+	for k, r := range out {
+		f := &files[idx[k]]
+		if r.Err != "" {
+			s.logger().Warn("EXIF lesen fehlgeschlagen", "pfad", f.abs, "fehler", r.Err)
+			f.exifErr = r.Err
+			continue
+		}
+		f.info = r.Info
+	}
+	return nil
 }
 
 // Loop scannt beim Start, dann alle interval oder auf trigger, bis ctx endet.

@@ -72,7 +72,7 @@ func run(cfg config.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	scanner := &scan.Scanner{DB: database, MediaRoot: cfg.MediaRoot}
+	scanner := &scan.Scanner{DB: database, MediaRoot: cfg.MediaRoot, ExifTool: cfg.ExifTool}
 	queue := &preview.Queue{
 		DB: database,
 		// TODO(Task 6): Gen: preview.Generator{…} (Task 5)

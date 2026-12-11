@@ -13,7 +13,7 @@ Branch: `photohub`.
 ## Befehle
 
 ```bash
-~/.local/go/bin/go test ./...                       # Go-Tests (brauchen vips, vipsthumbnail, exiftool, heif-enc)
+~/.local/go/bin/go test ./...                       # Go-Tests (brauchen vips, vipsthumbnail, exiftool, ffmpeg mit libx265)
 npm --prefix web ci && npm --prefix web test        # Vitest
 npm --prefix web run build                          # baut web/dist (für den Server)
 npm --prefix web run check                          # svelte-check
@@ -22,7 +22,8 @@ docker compose build                                # Image photohub:dev, führt
 ```
 
 Tests mit Fremdwerkzeug schlagen ohne das Werkzeug fehl und überspringen sich nicht.
-Installation lokal: `sudo apt-get install -y libvips-tools libimage-exiftool-perl libheif-examples`.
+Installation lokal: `sudo apt-get install -y libvips-tools libimage-exiftool-perl ffmpeg libheif-plugin-libde265`
+(`ffmpeg` mit libx265 erzeugt die HEIC-Testbilder, das libde265-Plugin lässt libvips sie lesen).
 
 Umgebungsvariablen (alle optional): `PH_MEDIA_ROOT` (`/media`), `PH_DATA_DIR` (`/data`),
 `PH_PORT` (`8080`), `PH_PASSWORD` (leer = Einrichtungsseite), `PH_SCAN_INTERVAL` (`1h`),
@@ -66,14 +67,35 @@ Conventional Commits mit deutschem Betreff (`feat:`, `fix:`, `test:`, `chore:`, 
 
 ## Veröffentlichung
 
-Das GitHub-Repo `locutus010/photohub` enthält **nur dieses Unterverzeichnis** (Dateien auf
-oberster Ebene). Nachschieben über einen frischen Subtree-Split, nicht per gewöhnlichem
-`git push`. Vor jedem Push prüfen, dass nichts Privates enthalten ist (Mailadressen,
-Zugangsdaten, Server-Adressen, eigene Bilder).
+Das GitHub-Repo `locutus010/photohub` ist **öffentlich** und enthält **nur dieses
+Unterverzeichnis** (Dateien auf oberster Ebene). Nachschieben über einen frischen Subtree-Split,
+nie per gewöhnlichem `git push`. Die Commits tragen im Arbeitszweig die private Mailadresse; sie
+wird nur im Exportzweig `export-github` auf die GitHub-noreply-Adresse umgeschrieben, **nie im
+Arbeitszweig `photohub`**.
 
 ```bash
 cd /home/locutus010/claude
+# 1. Frischer Split
 git branch -D export-github 2>/dev/null
 git subtree split --prefix=photohub -b export-github
+
+# 2. Autor- und Committer-Adresse aller Commits auf export-github umschreiben (nur dieser Zweig)
+git filter-branch -f --env-filter '
+  export GIT_AUTHOR_EMAIL=locutus010@users.noreply.github.com
+  export GIT_COMMITTER_EMAIL=locutus010@users.noreply.github.com
+' export-github
+git update-ref -d refs/original/refs/heads/export-github   # Sicherungs-Ref von filter-branch
+git log --format='%ae %ce' export-github | sort -u          # darf nur die noreply-Adresse zeigen
+
+# 3. Datenschutz-Prüfung über Baum und Commit-Texte des Splits; jeden Treffer ansehen
+git grep -nIE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|/home/|/mnt/|/volume[0-9]|192\.168\.|10\.[0-9]+\.[0-9]+\.|\.(lan|fritz\.box|home\.arpa)\b' export-github
+git log --format=%B export-github | grep -nE '@|/home/|192\.168\.'
+git ls-tree -r --name-only export-github | grep -iE '\.(jpe?g|png|webp|gif|heic|heif)$'   # nur erzeugte Testbilder, keine eigenen Fotos
+
+# 4. Push
 git push git@github.com:locutus010/photohub.git export-github:main
 ```
+
+Erlaubt sind in Schritt 3 nur Platzhalter und die noreply-Adresse; alles andere (eigene
+Mailadressen, Hostnamen, Zugangsdaten, private Pfade, echte Fotos) vorher im Arbeitszweig
+entfernen und neu splitten.

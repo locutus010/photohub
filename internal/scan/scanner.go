@@ -188,56 +188,10 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 		}
 	}
 
-	// Fingerabdrücke und EXIF-Daten der neuen und geänderten Dateien; EXIF im Stapel.
-	for i := range fresh {
-		f := &fresh[i]
-		f.fp, f.fpErr = s.fingerprint(f.abs)
-	}
-	if err := s.loadExif(ctx, fresh); err != nil {
-		return res, err
-	}
-	for i := range fresh {
-		f := fresh[i]
-		if f.fpErr != "" || f.exifErr != "" {
-			res.Errors++
-		} else if f.info.Width == 0 || f.info.Height == 0 {
-			// exiftool kennt die Maße nicht (z. B. abgeschnittene Datei): aufnehmen, Maße bleiben 0.
-			log.Warn("Bildmaße nicht lesbar", "pfad", f.abs)
-			res.Errors++
-		}
-	}
-
-	// Geänderte bekannte Dateien übernehmen.
-	var added []newFile
-	for _, f := range fresh {
-		if f.id == 0 {
-			added = append(added, f)
-			continue
-		}
-		if err := s.DB.UpdateFile(f.id, f.size, f.mtime, f.fp, f.info, f.errText()); err != nil {
-			return res, fmt.Errorf("Datenbank: %w", err)
-		}
-		res.Updated++
-	}
-	fresh = added
-
-	// Vor dem Markieren: welche passenden Bilder waren schon in einem früheren Lauf fehlend?
-	// Sie zählen in diesem Lauf nicht zu den neu fehlenden.
-	alreadyMissing := map[int64]bool{}
-	for _, f := range fresh {
-		if f.fpErr != "" {
-			continue
-		}
-		if old, ok, err := s.DB.MissingByFingerprint(f.fp); err != nil {
-			return res, fmt.Errorf("Datenbank: %w", err)
-		} else if ok {
-			alreadyMissing[old.ID] = true
-		}
-	}
-
-	// Phase 2: Verschwundenes als fehlend markieren (außer bei leerem Wurzelordner).
-	marked := 0
-	var newlyMissing []int64
+	// Phase 2: Verschwundenes als fehlend markieren (außer bei leerem Wurzelordner). Braucht
+	// keine EXIF-Daten; verschobene Bilder sind danach als fehlend bekannt und werden in
+	// Phase 3 über den Fingerabdruck wiedergefunden.
+	newlyMissing := map[int64]bool{}
 	for _, root := range roots {
 		if found[root] == 0 {
 			n, err := s.DB.CountByRoot(root)
@@ -254,30 +208,96 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 		if err != nil {
 			return res, fmt.Errorf("Datenbank: %w", err)
 		}
-		marked += len(ids)
-		newlyMissing = append(newlyMissing, ids...)
+		for _, id := range ids {
+			newlyMissing[id] = true
+		}
 	}
 	sort.Strings(res.SkippedRoots)
+	res.Missing = len(newlyMissing)
 
+	// Phase 3: neue und geänderte Dateien stapelweise – Fingerabdruck, EXIF, eintragen.
+	// Jeder Stapel steht sofort in der Datenbank: die Galerie füllt sich während des Laufs,
+	// und ein Neustart behält die erledigte Arbeit.
 	moved := map[int64]bool{}
-
-	// Phase 3: neue Pfade; erst jetzt sind verschobene Bilder als fehlend bekannt.
-	for _, f := range fresh {
+	for start := 0; start < len(fresh); start += chunkSize {
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
+		chunk := fresh[start:min(start+chunkSize, len(fresh))]
+		if err := s.processChunk(ctx, chunk, newlyMissing, moved, &res); err != nil {
+			return res, err
+		}
+	}
+	if s.OnRemoved != nil {
+		ids := make([]int64, 0, len(newlyMissing))
+		for id := range newlyMissing {
+			if !moved[id] {
+				ids = append(ids, id)
+			}
+		}
+		sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+		for _, id := range ids {
+			s.OnRemoved(id)
+		}
+	}
+	log.Info("Scan abgeschlossen", "neu", res.Added, "geändert", res.Updated, "verschoben", res.Moved,
+		"fehlend", res.Missing, "fehler", res.Errors, "übersprungen", res.SkippedRoots)
+	return res, nil
+}
+
+// chunkSize ist die Zahl der Dateien, die je Stapel gelesen und eingetragen werden.
+const chunkSize = 200
+
+// processChunk liest Fingerabdrücke und EXIF-Daten eines Stapels und trägt ihn ein:
+// geänderte bekannte Bilder werden aktualisiert, neue als verschoben erkannt oder angelegt.
+func (s *Scanner) processChunk(ctx context.Context, chunk []newFile, newlyMissing, moved map[int64]bool, res *Result) error {
+	log := s.logger()
+	for i := range chunk {
+		f := &chunk[i]
+		f.fp, f.fpErr = s.fingerprint(f.abs)
+	}
+	if err := s.loadExif(ctx, chunk); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		log.Warn("EXIF-Stapel nicht lesbar", "dateien", len(chunk), "fehler", err)
+		msg := "EXIF konnte nicht gelesen werden: " + err.Error()
+		for i := range chunk {
+			if chunk[i].fpErr == "" {
+				chunk[i].exifErr = msg
+				chunk[i].info = media.Info{Format: chunk[i].info.Format}
+			}
+		}
+	}
+	for _, f := range chunk {
+		if f.fpErr != "" || f.exifErr != "" {
+			res.Errors++
+		} else if f.info.Width == 0 || f.info.Height == 0 {
+			// exiftool kennt die Maße nicht (z. B. abgeschnittene Datei): aufnehmen, Maße bleiben 0.
+			log.Warn("Bildmaße nicht lesbar", "pfad", f.abs)
+			res.Errors++
+		}
+	}
+	for _, f := range chunk {
+		if f.id != 0 {
+			if err := s.DB.UpdateFile(f.id, f.size, f.mtime, f.fp, f.info, f.errText()); err != nil {
+				return fmt.Errorf("Datenbank: %w", err)
+			}
+			res.Updated++
+			continue
+		}
 		if f.fpErr == "" {
 			if old, ok, err := s.DB.MissingByFingerprint(f.fp); err != nil {
-				return res, fmt.Errorf("Datenbank: %w", err)
+				return fmt.Errorf("Datenbank: %w", err)
 			} else if ok {
 				if err := s.DB.MoveImage(old.ID, f.root, f.rel); err != nil {
-					return res, fmt.Errorf("Datenbank: %w", err)
+					return fmt.Errorf("Datenbank: %w", err)
 				}
 				log.Info("Bild verschoben", "von", old.Root+"/"+old.RelPath, "nach", f.root+"/"+f.rel)
 				res.Moved++
 				moved[old.ID] = true
-				if !alreadyMissing[old.ID] {
-					marked-- // in diesem Lauf als fehlend markiert und gleich wieder gefunden
+				if newlyMissing[old.ID] {
+					res.Missing-- // in diesem Lauf als fehlend markiert und gleich wieder gefunden
 				}
 				continue
 			}
@@ -285,21 +305,11 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 		v := &db.Image{Root: f.root, RelPath: f.rel, Size: f.size, MTime: f.mtime, Fingerprint: f.fp,
 			Info: f.info, ExifError: f.errText()}
 		if err := s.DB.InsertImage(v); err != nil {
-			return res, fmt.Errorf("Datenbank: %w", err)
+			return fmt.Errorf("Datenbank: %w", err)
 		}
 		res.Added++
 	}
-	res.Missing = marked
-	if s.OnRemoved != nil {
-		for _, id := range newlyMissing {
-			if !moved[id] {
-				s.OnRemoved(id)
-			}
-		}
-	}
-	log.Info("Scan abgeschlossen", "neu", res.Added, "geändert", res.Updated, "verschoben", res.Moved,
-		"fehlend", res.Missing, "fehler", res.Errors, "übersprungen", res.SkippedRoots)
-	return res, nil
+	return nil
 }
 
 // fingerprint bildet den Fingerabdruck; bei Fehler ist er leer und der Text gesetzt.
@@ -324,8 +334,8 @@ func (f newFile) errText() string {
 	return f.exifErr
 }
 
-// loadExif liest die EXIF-Daten aller Dateien ohne Fingerabdruck-Fehler in Stapeln.
-// Fehler einzelner Dateien landen in exifErr; scheitert exiftool selbst, bricht der Scan ab.
+// loadExif liest die EXIF-Daten aller Dateien ohne Fingerabdruck-Fehler.
+// Fehler einzelner Dateien landen in exifErr; scheitert exiftool selbst, kommt ein Fehler zurück.
 func (s *Scanner) loadExif(ctx context.Context, files []newFile) error {
 	var idx []int
 	var paths []string

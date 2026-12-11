@@ -371,3 +371,76 @@ func TestOnRemovedNotCalledForMove(t *testing.T) {
 	run(t, s)
 	assert.Equal(t, 0, called)
 }
+
+// makeMany legt n unterschiedliche JPEGs unter Fotos/ an (f000.jpg …).
+func makeMany(t *testing.T, root string, n int) {
+	t.Helper()
+	base := mk(t, root, "Fotos/base.jpg", media.TestImageOpts{})
+	data, err := os.ReadFile(base)
+	require.NoError(t, err)
+	for i := 0; i < n; i++ {
+		b := append(append([]byte{}, data...), make([]byte, i+1)...)
+		require.NoError(t, os.WriteFile(filepath.Join(root, "Fotos", fmt.Sprintf("f%03d.jpg", i)), b, 0o644))
+	}
+}
+
+func TestScanCommitsChunkBeforeNextExifCall(t *testing.T) {
+	s, root := newScanner(t)
+	makeMany(t, root, 250) // 251 Dateien: zwei Stapel
+	var seenBefore []int
+	s.readExif = func(ctx context.Context, exiftool string, paths []string) ([]media.ExifResult, error) {
+		n, err := s.DB.CountByRoot("Fotos")
+		require.NoError(t, err)
+		seenBefore = append(seenBefore, n)
+		return media.ReadExif(ctx, exiftool, paths)
+	}
+	r := run(t, s)
+	assert.Equal(t, 251, r.Added)
+	assert.Equal(t, []int{0, 200}, seenBefore, "erster Stapel ist vor dem zweiten EXIF-Aufruf eingetragen")
+}
+
+func TestScanFailingExifChunkDoesNotAbort(t *testing.T) {
+	s, root := newScanner(t)
+	makeMany(t, root, 250)
+	calls := 0
+	s.readExif = func(ctx context.Context, exiftool string, paths []string) ([]media.ExifResult, error) {
+		calls++
+		if calls == 1 {
+			return nil, fmt.Errorf("kaputt")
+		}
+		return media.ReadExif(ctx, exiftool, paths)
+	}
+	r := run(t, s)
+	assert.Equal(t, 251, r.Added)
+	assert.Equal(t, 200, r.Errors)
+	bad, ok, _ := s.DB.ImageByPath("Fotos", "base.jpg") // erste Datei im ersten Stapel
+	require.True(t, ok)
+	assert.Contains(t, bad.ExifError, "EXIF konnte nicht gelesen werden")
+	assert.Contains(t, bad.ExifError, "kaputt")
+	good, ok, _ := s.DB.ImageByPath("Fotos", "f249.jpg")
+	require.True(t, ok)
+	assert.Empty(t, good.ExifError)
+	assert.Greater(t, good.Info.Width, 0)
+}
+
+func TestScanDetectsMoveInLaterChunk(t *testing.T) {
+	s, root := newScanner(t)
+	p := mk(t, root, "Alt/a.jpg", media.TestImageOpts{Width: 90, Height: 60})
+	mk(t, root, "Alt/b.jpg", media.TestImageOpts{Width: 80, Height: 48}) // hält "Alt" nicht leer
+	run(t, s)
+	before, _, _ := s.DB.ImageByPath("Alt", "a.jpg")
+
+	makeMany(t, root, 250) // Fotos/… liegt im Lauf vor Zz/
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "Zz"), 0o755))
+	require.NoError(t, os.Rename(p, filepath.Join(root, "Zz", "a.jpg")))
+	var removed []int64
+	s.OnRemoved = func(id int64) { removed = append(removed, id) }
+	r := run(t, s)
+	assert.Equal(t, 1, r.Moved)
+	assert.Equal(t, 251, r.Added)
+	assert.Equal(t, 0, r.Missing)
+	assert.Empty(t, removed)
+	after, ok, _ := s.DB.ImageByPath("Zz", "a.jpg")
+	require.True(t, ok)
+	assert.Equal(t, before.ID, after.ID)
+}

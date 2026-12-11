@@ -68,8 +68,10 @@ eine Einrichtungsseite beim ersten Aufruf nach dem Passwort; alternativ `PH_PASS
 
 Danach liest Photohub die Ordner ein und erzeugt Vorschaubilder. Bei großen Sammlungen dauert
 dieser erste Durchlauf eine Weile (mit `PH_PREVIEW_WORKERS` Bildern gleichzeitig). Die Bibliothek
-ist währenddessen schon benutzbar; fehlende Vorschauen erscheinen nach und nach. Spätere Scans
-erzeugen nur Neues.
+ist währenddessen schon benutzbar: der Scan trägt die Bilder in Stapeln zu 200 ein, die Galerie
+füllt sich also nach und nach (neu laden zeigt den aktuellen Stand), und fehlende Vorschauen
+erscheinen, sobald sie erzeugt sind. Wird der Server mittendrin neu gestartet, bleiben die schon
+eingetragenen Bilder erhalten. Spätere Scans erzeugen nur Neues.
 
 ## Karte
 

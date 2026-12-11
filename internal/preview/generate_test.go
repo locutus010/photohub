@@ -112,3 +112,13 @@ func TestGenerateCorrupt(t *testing.T) {
 	ents, _ := os.ReadDir(out)
 	assert.Empty(t, ents, "weder thumb.webp noch Zwischenstand")
 }
+
+func TestGenerateThumbDoesNotUpscale(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "klein.jpg")
+	media.MakeTestImage(t, src, media.TestImageOpts{Format: "jpeg", Width: 200, Height: 100})
+	out := t.TempDir()
+	require.NoError(t, gen().Generate(context.Background(), src, out))
+	w, h := dims(t, filepath.Join(out, "thumb.webp"))
+	assert.Equal(t, 200, w)
+	assert.Equal(t, 100, h)
+}

@@ -3,6 +3,7 @@ package db
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -259,7 +260,7 @@ func TestReopenKeepsData(t *testing.T) {
 	require.True(t, ok)
 	var ver int
 	require.NoError(t, d.sql.QueryRow("PRAGMA user_version").Scan(&ver))
-	require.Equal(t, 1, ver)
+	require.Equal(t, 2, ver) // 0001_init, 0002_preview_pending_index
 	var fk, bt int
 	require.NoError(t, d.sql.QueryRow("PRAGMA foreign_keys").Scan(&fk))
 	require.NoError(t, d.sql.QueryRow("PRAGMA busy_timeout").Scan(&bt))
@@ -409,4 +410,20 @@ func TestExifRoundTrip(t *testing.T) {
 	require.Equal(t, info, got.Info)
 	require.NotNil(t, got.Info.Flash)
 	require.False(t, *got.Info.Flash)
+}
+
+func TestNextPendingPreviewsUsesPartialIndex(t *testing.T) {
+	d := openTest(t)
+	rows, err := d.sql.Query("EXPLAIN QUERY PLAN "+pendingPreviewsQuery, 10)
+	require.NoError(t, err)
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, notused int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &notused, &detail))
+		plan = append(plan, detail)
+	}
+	require.NoError(t, rows.Err())
+	assert.Contains(t, strings.Join(plan, "\n"), "images_preview_pending")
 }

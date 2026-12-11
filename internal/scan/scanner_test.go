@@ -444,3 +444,24 @@ func TestScanDetectsMoveInLaterChunk(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, before.ID, after.ID)
 }
+
+func TestOnChangedCalledForChangedFile(t *testing.T) {
+	s, root := newScanner(t)
+	p := mk(t, root, "Fotos/a.jpg", media.TestImageOpts{})
+	mk(t, root, "Fotos/b.jpg", media.TestImageOpts{Width: 80, Height: 48})
+	run(t, s)
+	a, _, _ := s.DB.ImageByPath("Fotos", "a.jpg")
+	var got []int64
+	s.OnChanged = func(id int64) { got = append(got, id) }
+	run(t, s)
+	assert.Empty(t, got, "unverändert: kein Aufruf")
+
+	require.NoError(t, os.Remove(p))
+	mk(t, root, "Fotos/a.jpg", media.TestImageOpts{Width: 90, Height: 60})
+	// Ältere Änderungszeit als zuvor: zählt trotzdem als geändert.
+	old := time.Now().Add(-48 * time.Hour)
+	require.NoError(t, os.Chtimes(p, old, old))
+	mk(t, root, "Fotos/c.jpg", media.TestImageOpts{Width: 70, Height: 40}) // neu: kein Aufruf
+	run(t, s)
+	assert.Equal(t, []int64{a.ID}, got)
+}

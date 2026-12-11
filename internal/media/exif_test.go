@@ -215,3 +215,26 @@ func TestReadExifBatches(t *testing.T) {
 	require.Equal(t, paths[204], res[204].Path)
 	require.NotEmpty(t, res[204].Err)
 }
+
+func TestParseExifNegativeAltitude(t *testing.T) {
+	// Composite:GPSAltitude mit -n ist vorzeichenbehaftet (unter dem Meeresspiegel negativ).
+	res := parseFixture(t, "exiftool_below_sea.json")
+	require.Len(t, res, 1)
+	i := res[0].Info
+	require.True(t, i.HasGPS)
+	require.True(t, i.HasAlt)
+	require.Equal(t, -430.5, i.Alt)
+}
+
+func TestReadExifAltitudeBelowSeaLevel(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "tief.jpg")
+	MakeTestImage(t, p, TestImageOpts{Format: "jpeg", Width: 32, Height: 24, GPS: true, Lat: 31.5, Lon: 35.5})
+	out, err := exec.Command("exiftool", "-overwrite_original", "-q",
+		"-GPSAltitude=430", "-GPSAltitudeRef#=1", "--", p).CombinedOutput()
+	require.NoError(t, err, string(out))
+	res, err := ReadExif(context.Background(), "exiftool", []string{p})
+	require.NoError(t, err)
+	require.Len(t, res, 1)
+	require.True(t, res[0].Info.HasAlt)
+	require.Equal(t, -430.0, res[0].Info.Alt)
+}

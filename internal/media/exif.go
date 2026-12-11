@@ -50,7 +50,7 @@ var exifArgs = []string{
 	"-Make", "-Model", "-LensModel", "-LensID", "-Lens",
 	"-FNumber", "-ExposureTime", "-ISO", "-FocalLength", "-Flash",
 	"-Orientation", "-Rotation", "-ImageWidth", "-ImageHeight",
-	"-Composite:GPSLatitude", "-Composite:GPSLongitude", "-GPSAltitude",
+	"-Composite:GPSLatitude", "-Composite:GPSLongitude", "-Composite:GPSAltitude",
 }
 
 // FormatOf liefert das Bildformat zur Dateiendung; false = nicht unterstützt.
@@ -192,6 +192,9 @@ func parseEntry(e map[string]json.RawMessage, path string) Info {
 	return i
 }
 
+// offsetRe prüft einen Zeitzonen-Offset wie "+02:00" oder "Z".
+var offsetRe = regexp.MustCompile(`^(Z|[+-]\d\d:\d\d)$`)
+
 var takenRe = regexp.MustCompile(`^(\d{4})[:-](\d\d)[:-](\d\d)[ T](\d\d):(\d\d):(\d\d)(?:\.\d+)?\s*(Z|[+-]\d\d:\d\d)?`)
 
 // parseTaken wandelt exiftool-Zeit und optionalen Offset in TakenRaw und Taken.
@@ -211,7 +214,7 @@ func parseTaken(raw, offset string) (string, time.Time) {
 	}
 	out := fmt.Sprintf("%s-%s-%sT%s:%s:%s", m[1], m[2], m[3], m[4], m[5], m[6])
 	off := strings.TrimSpace(offset)
-	if !regexp.MustCompile(`^(Z|[+-]\d\d:\d\d)$`).MatchString(off) {
+	if !offsetRe.MatchString(off) {
 		off = m[7]
 	}
 	out += off

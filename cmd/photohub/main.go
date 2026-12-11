@@ -98,11 +98,15 @@ func run(cfg config.Config) error {
 	}
 	scanner.OnDone = queue.Wake
 	heic := &preview.HEICCache{Vips: cfg.Vips, Dir: filepath.Join(cfg.DataDir, "heic"), MaxBytes: cfg.HEICCacheBytes}
-	scanner.OnRemoved = func(id int64) {
+	forgetHEIC := func(id int64) {
 		if err := heic.Forget(id); err != nil {
 			log.Printf("HEIC-Ansichtsbild %d löschen fehlgeschlagen: %v", id, err)
 		}
 	}
+	scanner.OnRemoved = forgetHEIC
+	// Geänderte Quelle: das zwischengespeicherte JPEG ist veraltet, auch wenn die neue Datei
+	// eine ältere Änderungszeit trägt (der Cache vergleicht nur Zeitstempel).
+	scanner.OnChanged = forgetHEIC
 	go queue.Run(ctx)
 	scanTrigger := make(chan struct{}, 1)
 	go scan.Loop(ctx, scanner, cfg.ScanInterval, scanTrigger)

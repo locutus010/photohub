@@ -295,6 +295,11 @@ func affected(res sql.Result, err error) error {
 	return nil
 }
 
+// pendingPreviewsQuery nutzt den Teilindex images_preview_pending (Migration 0002): seine
+// Bedingung preview_state = 'pending' steht wörtlich in der WHERE-Klausel.
+const pendingPreviewsQuery = "SELECT " + imageColumns + ` FROM images
+	WHERE preview_state = 'pending' AND missing = 0 ORDER BY id LIMIT ?`
+
 // NextPendingPreviews liefert bis zu limit nicht fehlende Bilder mit ausstehender Vorschau,
 // aufsteigend nach ID, ohne die IDs in exclude (gerade in Arbeit).
 func (d *DB) NextPendingPreviews(limit int, exclude map[int64]bool) ([]Image, error) {
@@ -302,8 +307,7 @@ func (d *DB) NextPendingPreviews(limit int, exclude map[int64]bool) ([]Image, er
 		return nil, nil
 	}
 	// Die Ausschlussliste ist klein (höchstens Zahl der Worker); Überschuss wird mitgeholt.
-	rows, err := d.sql.Query("SELECT "+imageColumns+` FROM images
-		WHERE preview_state = 'pending' AND missing = 0 ORDER BY id LIMIT ?`, limit+len(exclude))
+	rows, err := d.sql.Query(pendingPreviewsQuery, limit+len(exclude))
 	if err != nil {
 		return nil, err
 	}

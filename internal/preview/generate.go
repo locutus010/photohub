@@ -23,7 +23,7 @@ type Generator struct {
 // thumbSize ist die lange Kante des Vorschaubilds in Pixeln.
 const thumbSize = 480
 
-// Generate schreibt outDir/thumb.webp (WebP, lange Kante 480 px, Ausrichtung
+// Generate schreibt outDir/thumb.webp (WebP, lange Kante höchstens 480 px, Ausrichtung
 // angewandt, unbeschnitten). Die Datei entsteht atomar; src wird nur gelesen.
 func (g Generator) Generate(ctx context.Context, src string, outDir string) error {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
@@ -41,7 +41,8 @@ func (g Generator) Generate(ctx context.Context, src string, outDir string) erro
 	if prog == "" {
 		prog = "vipsthumbnail"
 	}
-	args := []string{src, "--size", fmt.Sprintf("%dx%d", thumbSize, thumbSize), "-o", tmpPath + "[Q=80,strip]"}
+	// ">" verkleinert nur: kleine Bilder werden nicht hochskaliert.
+	args := []string{src, "--size", fmt.Sprintf("%dx%d>", thumbSize, thumbSize), "-o", tmpPath + "[Q=80,strip]"}
 	if g.Nice > 0 {
 		args = append([]string{"-n", fmt.Sprint(g.Nice), prog}, args...)
 		prog = "nice"

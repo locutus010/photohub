@@ -34,6 +34,9 @@ type Scanner struct {
 	// OnRemoved wird für Bilder aufgerufen, die ein Lauf neu als fehlend markiert hat (nicht
 	// für verschobene), z. B. um deren HEIC-Ansichtsbild zu löschen. Optional.
 	OnRemoved func(id int64)
+	// OnChanged wird für bekannte Bilder aufgerufen, deren Größe oder Änderungszeit sich
+	// geändert hat, z. B. um ein veraltetes HEIC-Ansichtsbild zu löschen. Optional.
+	OnChanged func(id int64)
 
 	mu       sync.Mutex
 	running  bool
@@ -284,6 +287,9 @@ func (s *Scanner) processChunk(ctx context.Context, chunk []newFile, newlyMissin
 				return fmt.Errorf("Datenbank: %w", err)
 			}
 			res.Updated++
+			if s.OnChanged != nil {
+				s.OnChanged(f.id)
+			}
 			continue
 		}
 		if f.fpErr == "" {

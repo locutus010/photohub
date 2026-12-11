@@ -9,7 +9,7 @@
   import Gallery from './Gallery.svelte';
   import StatusBadge from './StatusBadge.svelte';
   import Slideshow from './Slideshow.svelte';
-  
+
   let { onloggedout }: { onloggedout: () => void } = $props();
   let folders = $state<FolderNode[]>([]);
   let lastStatus: Status | null = null;

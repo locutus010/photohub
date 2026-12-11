@@ -57,7 +57,10 @@
     } else if (e.key === 'ArrowLeft') show.prev();
     else if (e.key === 'ArrowRight') show.next();
     else if (e.key === 'Escape') end();
-    else return;
+    else {
+      e.stopImmediatePropagation(); // andere Tasten (i, f …) gehören nicht der Bildansicht darunter
+      return;
+    }
     e.preventDefault();
     e.stopImmediatePropagation(); // die darunterliegende Bildansicht soll die Taste nicht sehen
     wakeBar();

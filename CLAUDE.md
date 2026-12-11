@@ -6,9 +6,10 @@ Fremdprozesse. Aussehen und Bedienung wie Videohub. Entwurf und Plan: `docs/supe
 
 ## Repo-Struktur
 
-Die Git-Repo-Wurzel ist `/home/locutus010/claude/`, nicht dieses Verzeichnis. Befehle laufen in
-`/home/locutus010/claude/photohub/`; Git-Pfade sind relativ zur Wurzel (`photohub/internal/…`).
-Branch: `photohub`.
+Eigenständiges Git-Repo mit der Wurzel `/home/locutus010/claude/photohub/`, Arbeitszweig `main`.
+(Bis 2026-12-11 lag Photohub als Unterverzeichnis im Repo `/home/locutus010/claude/`; die
+Historie wurde per Subtree-Split übernommen, dort ist `photohub/` nur noch ausgeschlossen.)
+Videohub liegt als Vorbild nebenan unter `/home/locutus010/claude/videohub/`.
 
 ## Befehle
 
@@ -67,17 +68,15 @@ Conventional Commits mit deutschem Betreff (`feat:`, `fix:`, `test:`, `chore:`, 
 
 ## Veröffentlichung
 
-Das GitHub-Repo `locutus010/photohub` ist **öffentlich** und enthält **nur dieses
-Unterverzeichnis** (Dateien auf oberster Ebene). Nachschieben über einen frischen Subtree-Split,
-nie per gewöhnlichem `git push`. Die Commits tragen im Arbeitszweig die private Mailadresse; sie
-wird nur im Exportzweig `export-github` auf die GitHub-noreply-Adresse umgeschrieben, **nie im
-Arbeitszweig `photohub`**.
+Das GitHub-Repo `locutus010/photohub` ist **öffentlich**. Nie `main` direkt pushen: Die Commits
+tragen in `main` die private Mailadresse; sie wird nur im Exportzweig `export-github` auf die
+GitHub-noreply-Adresse umgeschrieben, **nie in `main`**.
 
 ```bash
-cd /home/locutus010/claude
-# 1. Frischer Split
+cd /home/locutus010/claude/photohub
+# 1. Frischer Exportzweig
 git branch -D export-github 2>/dev/null
-git subtree split --prefix=photohub -b export-github
+git branch export-github main
 
 # 2. Autor- und Committer-Adresse aller Commits auf export-github umschreiben (nur dieser Zweig)
 git filter-branch -f --env-filter '
@@ -87,15 +86,16 @@ git filter-branch -f --env-filter '
 git update-ref -d refs/original/refs/heads/export-github   # Sicherungs-Ref von filter-branch
 git log --format='%ae %ce' export-github | sort -u          # darf nur die noreply-Adresse zeigen
 
-# 3. Datenschutz-Prüfung über Baum und Commit-Texte des Splits; jeden Treffer ansehen
+# 3. Datenschutz-Prüfung über Baum und Commit-Texte; jeden Treffer ansehen
 git grep -nIE '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|/home/|/mnt/|/volume[0-9]|192\.168\.|10\.[0-9]+\.[0-9]+\.|\.(lan|fritz\.box|home\.arpa)\b' export-github
 git log --format=%B export-github | grep -nE '@|/home/|192\.168\.'
 git ls-tree -r --name-only export-github | grep -iE '\.(jpe?g|png|webp|gif|heic|heif)$'   # nur erzeugte Testbilder, keine eigenen Fotos
 
-# 4. Push
+# 4. Push (das Umschreiben ist deterministisch: bereits veröffentlichte Commits behalten ihre IDs,
+#    ein normaler Push genügt; wird er abgewiesen, erst nachsehen statt zu erzwingen)
 git push git@github.com:locutus010/photohub.git export-github:main
 ```
 
 Erlaubt sind in Schritt 3 nur Platzhalter und die noreply-Adresse; alles andere (eigene
-Mailadressen, Hostnamen, Zugangsdaten, private Pfade, echte Fotos) vorher im Arbeitszweig
-entfernen und neu splitten.
+Mailadressen, Hostnamen, Zugangsdaten, private Pfade, echte Fotos) vorher in `main` entfernen und
+den Exportzweig neu erzeugen.

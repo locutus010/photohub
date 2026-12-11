@@ -1,21 +1,18 @@
-# Videohub aus dem fertigen Image – für den Heimserver, Portainer-Stacks und jeden
+# Photohub aus dem fertigen Image – für den Heimserver, Portainer-Stacks und jeden
 # Host, der nicht selbst baut. Kein Quellcode nötig.
 #
 # Einzustellen sind nur die mit ANPASSEN markierten Stellen. Dann:
 #
-#   mkdir -p /srv/videohub/data && chown -R 10001:10001 /srv/videohub/data
+#   mkdir -p /srv/photohub/data && chown -R 10001:10001 /srv/photohub/data
 #   docker compose -f compose.release.yaml up -d
 #   → http://<server>:8080, beim ersten Aufruf das Passwort festlegen.
-#
-# Voraussetzung für die GPU: NVIDIA-Treiber und NVIDIA Container Toolkit auf dem Host
-# (siehe README). Ohne GPU: den deploy:-Block unten löschen und VH_GPU: off setzen.
 services:
-  videohub:
+  photohub:
     # 'latest' wird bei jedem Push auf main neu gebaut. Aktualisieren:
     #   docker compose -f compose.release.yaml pull && docker compose -f compose.release.yaml up -d
     # Wer nur bewusst aktualisieren will, setzt eine feste Release-Marke, z. B. :0.1.0.
-    image: ghcr.io/locutus010/videohub:latest
-    container_name: videohub
+    image: ghcr.io/locutus010/photohub:latest
+    container_name: photohub
     restart: unless-stopped
 
     ports:
@@ -27,39 +24,26 @@ services:
       TZ: Europe/Berlin
       # Leer = Passwort beim ersten Aufruf im Browser festlegen.
       # Gesetzt = dieses Passwort gilt (wird bei jedem Start übernommen).
-      VH_PASSWORD: ""
-      # Wie oft die Videoordner nach neuen, geänderten oder gelöschten Dateien
+      PH_PASSWORD: ""
+      # Wie oft die Bildordner nach neuen, geänderten oder gelöschten Dateien
       # durchsucht werden (30m, 1h, 6h …). Der Knopf „Einlesen“ geht jederzeit.
-      VH_SCAN_INTERVAL: 1h
-      # Parallele Vorschau-Erzeugungen auf der CPU (niedrige Priorität; pausieren,
-      # solange auf der CPU ein Video für die Wiedergabe umgewandelt wird).
-      VH_PREVIEW_WORKERS: 2
-      # auto = NVIDIA-GPU nutzen, wenn vorhanden (nur für die 4K-HEVC-Wiedergabe),
-      # off = immer CPU.
-      VH_GPU: auto
+      PH_SCAN_INTERVAL: 1h
+      # Parallele Vorschau-Erzeugungen auf der CPU.
+      PH_PREVIEW_WORKERS: 4
+      # Obergrenze für den Cache der aus HEIC erzeugten JPEG-Ansichtsbilder.
+      PH_HEIC_CACHE: 10GB
 
     volumes:
-      # ANPASSEN: Ordner für Datenbank, Vorschaubilder und Zwischendateien.
+      # ANPASSEN: Ordner für Datenbank, Vorschaubilder und HEIC-Cache.
       # Muss dem Container-Nutzer gehören (UID 10001), einmalig am Server:
-      #   chown -R 10001:10001 /srv/videohub/data
+      #   chown -R 10001:10001 /srv/photohub/data
       # Fehlt das, bricht der Start mit „Datenordner /data ist nicht beschreibbar“ ab.
-      # Bei 5000 Videos kommen einige GB an Vorschauen zusammen – am besten auf SSD/NVMe.
-      - /srv/videohub/data:/data
+      # Am besten auf SSD/NVMe.
+      - /srv/photohub/data:/data
 
-      # ANPASSEN: die Videoordner. IMMER mit :ro (nur lesen) einhängen – Videohub
-      # schreibt nie in die Videoordner, und :ro stellt das zusätzlich sicher.
+      # ANPASSEN: die Bildordner. IMMER mit :ro (nur lesen) einhängen – Photohub
+      # schreibt nie in die Bildordner, und :ro stellt das zusätzlich sicher.
       # Je Ordner eine Zeile: links der Pfad am Server, rechts /media/<Anzeigename>.
       # Die Dateien müssen für UID 10001 lesbar sein (meist gegeben, sonst chmod -R o+rX).
-      - /srv/videos/filme:/media/Filme:ro
-      # - /srv/videos/serien:/media/Serien:ro
-
-    # Gibt dem Container die NVIDIA-GPU (nur für die 4K-HEVC-Wiedergabe, nie für
-    # Vorschauen). Scheitert der Start mit einem nvidia-Fehler (kein Container
-    # Toolkit): diesen Block löschen und oben VH_GPU: off setzen.
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu, video, compute, utility]
+      - /srv/fotos:/media/Fotos:ro
+      # - /srv/urlaub:/media/Urlaub:ro

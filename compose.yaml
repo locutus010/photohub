@@ -1,12 +1,9 @@
-# Betrieb aus dem Quellbaum (baut das Image selbst). Für Portainer und Hosts ohne
-# Quellcode: compose.release.yaml.
-#
-# Voraussetzung: NVIDIA-Treiber und NVIDIA Container Toolkit auf dem Host (siehe README).
-# Ohne Toolkit/GPU: den deploy:-Block unten entfernen und VH_GPU=off setzen.
+# Betrieb aus dem Quellbaum (baut das Image selbst, inklusive aller Tests). Für Portainer
+# und Hosts ohne Quellcode: compose.release.yaml.
 services:
-  videohub:
+  photohub:
     build: .
-    image: videohub:dev
+    image: photohub:dev
     restart: unless-stopped
 
     ports:
@@ -17,28 +14,18 @@ services:
     environment:
       TZ: ${TZ-Europe/Berlin}
       # Leer = Einrichtungsseite beim ersten Aufruf.
-      VH_PASSWORD: ${VH_PASSWORD-}
-      VH_SCAN_INTERVAL: ${VH_SCAN_INTERVAL-1h}
-      VH_PREVIEW_WORKERS: ${VH_PREVIEW_WORKERS-2}
-      # 'off' schaltet die GPU ab.
-      VH_GPU: ${VH_GPU-auto}
+      PH_PASSWORD: ${PH_PASSWORD-}
+      PH_SCAN_INTERVAL: ${PH_SCAN_INTERVAL-1h}
+      PH_PREVIEW_WORKERS: ${PH_PREVIEW_WORKERS-4}
+      # Obergrenze für den Cache der aus HEIC erzeugten JPEG-Ansichtsbilder.
+      PH_HEIC_CACHE: ${PH_HEIC_CACHE-10GB}
 
     volumes:
-      - videohub-data:/data
+      - photohub-data:/data
       # Je Wurzelordner eine Zeile. Der Name hinter /media/ ist der Anzeigename;
-      # ':ro' hält die Videos unveränderlich — Videohub schreibt dort nie.
-      - ${VH_MEDIA_FILME:-/srv/videos/filme}:/media/Filme:ro
-      # - ${VH_MEDIA_SERIEN:-/srv/videos/serien}:/media/Serien:ro
-
-    # Gibt dem Container die GPU (NVDEC/NVENC nur für 4K-HEVC-Wiedergabe).
-    # Ohne NVIDIA Container Toolkit startet der Container damit nicht: Block dann entfernen.
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu, video, compute, utility]
+      # ':ro' hält die Bilder unveränderlich — Photohub schreibt dort nie.
+      - ${PH_MEDIA_FOTOS:-/srv/fotos}:/media/Fotos:ro
+      # - ${PH_MEDIA_URLAUB:-/srv/urlaub}:/media/Urlaub:ro
 
 volumes:
-  videohub-data:
+  photohub-data:

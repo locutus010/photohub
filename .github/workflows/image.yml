@@ -14,7 +14,7 @@ on:
 
 env:
   # Kleingeschrieben, weil die Registry keine Großbuchstaben im Namen annimmt.
-  IMAGE: ghcr.io/locutus010/videohub
+  IMAGE: ghcr.io/locutus010/photohub
 
 jobs:
   image:
@@ -32,8 +32,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      # Die Go-Tests erzeugen ihre Testvideos mit ffmpeg.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      # Die Go-Tests erzeugen ihre Testbilder mit vips und exiftool; HEIC kodiert ffmpeg (libx265),
+      # dekodiert libheif (libde265-Plugin).
+      - run: >
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          ffmpeg libvips-tools libimage-exiftool-perl libheif-plugin-libde265
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -72,7 +75,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # Nur amd64: Jellyfin-ffmpeg mit NVIDIA-Unterstützung und der Zielserver sind x86.
+          # Nur amd64: der Zielserver ist x86.
           platforms: linux/amd64
           cache-from: type=gha
           cache-to: type=gha,mode=max

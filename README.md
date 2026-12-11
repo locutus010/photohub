@@ -1,54 +1,16 @@
 # Photohub
 
-Selbst gehostete Videobibliothek für den Browser: Ordner einlesen, Vorschaubilder und
-Hover-Vorschauen, Tags, Weiterschauen, Abspielen mit automatischer Umwandlung. Die Grafikkarte
-(NVIDIA) wird **nur** zum Abspielen von 4K-HEVC genutzt (inkl. HDR-nach-SDR-Tone-Mapping);
-Vorschauen entstehen auf dem Prozessor. Ein Nutzer, ein Passwort. Die Videoordner werden nie
-verändert.
+Selbst gehostete Bildbibliothek für den Browser: Ordner einlesen, Galerie mit Vorschaubildern,
+Bildansicht mit EXIF-Details, Zoom und Karte, Diashow. Ein Nutzer, ein Passwort. Die Bildordner
+werden nie verändert. Eine Grafikkarte ist nicht nötig; alles läuft auf dem Prozessor.
+
+Unterstützt werden JPEG, PNG, WebP, GIF und HEIC/HEIF. **RAW-Formate werden nicht unterstützt.**
 
 ## Voraussetzungen
 
 - Docker mit Compose.
-- NVIDIA-Treiber auf dem Host (`nvidia-smi` funktioniert).
-- **NVIDIA Container Toolkit**, damit Container die GPU sehen:
 
-  ```bash
-  # Paketquelle laut https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
-  sudo apt-get install -y nvidia-container-toolkit
-  sudo nvidia-ctk runtime configure --runtime=docker
-  sudo systemctl restart docker
-  ```
-
-  Prüfen:
-
-  ```bash
-  docker run --rm --gpus all debian:bookworm-slim nvidia-smi
-  ```
-
-  Erscheint die Tabelle mit der Grafikkarte, passt alles.
-
-### Ohne GPU bzw. ohne Container Toolkit
-
-Beide Compose-Dateien reservieren eine NVIDIA-Grafikkarte (`deploy.resources.reservations.devices`).
-Ohne Container Toolkit startet der Container damit **nicht**. In diesem Fall den kompletten
-`deploy:`-Block aus `compose.yaml` bzw. `compose.release.yaml` (bzw. aus dem Portainer-Stack)
-entfernen und `PH_GPU=off` setzen. Photohub läuft dann vollständig auf dem Prozessor; 4K-HEVC wird
-auf 1080p umgewandelt.
-
-### Ältere NVIDIA-Treiber
-
-Das Image enthält `jellyfin-ffmpeg8`. Neuere ffmpeg-Versionen setzen für NVENC/NVDEC einen
-entsprechend neuen Treiber voraus. Meldet Photohub trotz funktionierendem `nvidia-smi` keine GPU,
-kann ein Image mit älterem Jellyfin-ffmpeg helfen:
-
-```bash
-docker build --build-arg JELLYFIN_FFMPEG=jellyfin-ffmpeg7 -t photohub:dev .
-```
-
-Welche Treiberversion eine bestimmte Karte (etwa eine GTX 1070) mindestens braucht, ist hier nicht
-geprüft; im Zweifel den Treiber aktualisieren oder `jellyfin-ffmpeg7` ausprobieren.
-
-## Videoordner einbinden
+## Bildordner einbinden
 
 Jedes direkte Unterverzeichnis von `/media` im Container ist ein Wurzelordner; sein Name ist der
 Anzeigename. In `compose.yaml` bzw. `compose.release.yaml` steht je Wurzelordner eine Zeile:
@@ -56,18 +18,19 @@ Anzeigename. In `compose.yaml` bzw. `compose.release.yaml` steht je Wurzelordner
 ```yaml
 volumes:
   - /srv/photohub/data:/data
-  - ${PH_MEDIA_FILME:-/srv/videos/filme}:/media/Filme:ro
-  - /srv/videos/serien:/media/Serien:ro
+  - ${PH_MEDIA_FOTOS:-/srv/fotos}:/media/Fotos:ro
+  - /srv/urlaub:/media/Urlaub:ro
 ```
 
-Der Host-Pfad links ist frei wählbar (oder per `PH_MEDIA_FILME` in einer `.env`). `:ro` bleibt
+Der Host-Pfad links ist frei wählbar (oder per `PH_MEDIA_FOTOS` in einer `.env`). `:ro` bleibt
 stehen: Photohub schreibt dort ohnehin nie, der Schreibschutz macht es zusätzlich sicher.
 
-Der Container läuft als Nutzer mit **UID 10001**. Die Videos müssen für ihn lesbar sein (Dateien
+Der Container läuft als Nutzer mit **UID 10001**. Die Bilder müssen für ihn lesbar sein (Dateien
 mindestens `o+r`, Verzeichnisse `o+rx`, oder Gruppe/ACL für UID 10001), sonst erscheinen sie mit
 Lesefehler bzw. gar nicht.
 
-Der Datenordner (`/data`, Datenbank und Vorschauen) muss ihm **gehören**, einmalig am Host:
+Der Datenordner (`/data`, Datenbank, Vorschaubilder, HEIC-Cache) muss ihm **gehören**, einmalig
+am Host:
 
 ```bash
 mkdir -p /srv/photohub/data
@@ -88,27 +51,31 @@ Aus dem Quellbaum (baut das Image, führt dabei alle Tests aus):
 docker compose up -d --build
 ```
 
-Aus dem veröffentlichten Image: `compose.release.yaml` verwenden
+Aus dem veröffentlichten Image `ghcr.io/locutus010/photohub`: `compose.release.yaml` verwenden
 (`docker compose -f compose.release.yaml up -d`).
 
 ### Portainer
 
-Stacks, Web editor: Inhalt von `compose.release.yaml` einfügen, Host-Pfade der Videoordner
+Stacks, Web editor: Inhalt von `compose.release.yaml` einfügen, Host-Pfade der Bildordner
 anpassen, Umgebungsvariablen (siehe unten) im Stack setzen, Deploy. Das Image `:latest` wird bei
 jedem Push auf `main` automatisch neu gebaut; zum Aktualisieren im Stack „Re-pull image“ und neu
-ausrollen. Wer nur bewusst aktualisieren will, trägt eine feste Release-Marke ein. Die GPU-
-Reservierung (`deploy.resources.reservations.devices`) setzt das Container Toolkit voraus; ohne
-Toolkit den `deploy:`-Block entfernen (siehe oben).
+ausrollen. Wer nur bewusst aktualisieren will, trägt eine feste Release-Marke ein, z. B. `:0.1.0`.
 
 ## Erster Start
 
 Die Oberfläche ist unter `http://<Host>:8080` erreichbar. Ist `PH_PASSWORD` nicht gesetzt, fragt
 eine Einrichtungsseite beim ersten Aufruf nach dem Passwort; alternativ `PH_PASSWORD` setzen.
 
-Danach liest Photohub die Ordner ein und erzeugt Vorschaubilder und Hover-Vorschauen. **Dieser
-erste Durchlauf dauert bei großen Sammlungen Stunden** (Vorschauen laufen auf dem Prozessor, mit
-`PH_PREVIEW_WORKERS` Videos gleichzeitig). Die Bibliothek ist währenddessen schon benutzbar; fehlende
-Vorschauen erscheinen nach und nach. Spätere Scans erzeugen nur Neues.
+Danach liest Photohub die Ordner ein und erzeugt Vorschaubilder. Bei großen Sammlungen dauert
+dieser erste Durchlauf eine Weile (mit `PH_PREVIEW_WORKERS` Bildern gleichzeitig). Die Bibliothek
+ist währenddessen schon benutzbar; fehlende Vorschauen erscheinen nach und nach. Spätere Scans
+erzeugen nur Neues.
+
+## Karte
+
+Die Karte in der Bildansicht zeigt den Aufnahmeort aus den GPS-Daten des Bildes. Sie braucht
+**Internet im Browser**: Die Kartenkacheln lädt der Browser direkt von openstreetmap.org. Ohne
+Internetzugang im Browser bleibt die Karte leer; alles andere funktioniert.
 
 ## Umgebungsvariablen
 
@@ -121,12 +88,13 @@ Alle optional.
 | `PH_PORT` | `8080` (Port im Container; am Host stattdessen das Port-Mapping ändern) |
 | `PH_PASSWORD` | leer (dann Einrichtungsseite) |
 | `PH_SCAN_INTERVAL` | `1h` |
-| `PH_FFMPEG` / `PH_FFPROBE` | `/usr/lib/jellyfin-ffmpeg/ffmpeg` bzw. `ffprobe`, falls vorhanden, sonst aus `PATH` |
-| `PH_PREVIEW_WORKERS` | `2` |
-| `PH_GPU` | `auto` (`off` schaltet die GPU ab) |
+| `PH_PREVIEW_WORKERS` | `4` |
+| `PH_HEIC_CACHE` | `10GB` (Obergrenze für den Cache der aus HEIC erzeugten JPEG-Ansichtsbilder) |
+| `PH_VIPS` / `PH_VIPSTHUMBNAIL` / `PH_EXIFTOOL` | `vips`, `vipsthumbnail`, `exiftool` aus `PATH` |
 
 ## Entwicklung
 
 Siehe `CLAUDE.md`. Kurz: `go test ./...`, `npm --prefix web test`, `npm --prefix web run build`.
-GPU-Test gegen das Image: `docker build --target gputest -t photohub-gputest .` und
-`docker run --rm --gpus all photohub-gputest /playback.test -test.run GPU -test.v`.
+Die Go-Tests brauchen `vips`, `exiftool` und `ffmpeg` (mit libx265) im `PATH` sowie das
+libheif-Plugin für HEVC (Debian: `libvips-tools libimage-exiftool-perl ffmpeg
+libheif-plugin-libde265`). Gegen das Image: `docker build --target test -t photohub-test .`.

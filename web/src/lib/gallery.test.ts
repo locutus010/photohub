@@ -1,6 +1,6 @@
 import { expect, test, vi, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
-import { createGallery, PAGE_SIZE, saveScroll, loadScroll } from './gallery';
+import { createGallery, PAGE_SIZE, queryFromRoute, saveScroll, loadScroll } from './gallery';
 import type { ImageDTO } from './api';
 
 const vid = (id: number) => ({ id, name: `v${id}` }) as ImageDTO;
@@ -159,4 +159,14 @@ test('refreshPending only fetches while a loaded item awaits its preview', async
   await g.refreshPending();
   expect(fetchPage).toHaveBeenCalledTimes(3);
   expect(get(g).items[2].previewState).toBe('done');
+});
+
+test('queryFromRoute bildet die Route auf die Listenabfrage ab', () => {
+  const base = { q: '', tag: '', minRating: 0, sort: 'name' as const, order: 'asc' as const, image: null };
+  expect(queryFromRoute({ ...base, view: { kind: 'folder', root: 'a', dir: 'b/c' }, q: 'x', tag: 't', minRating: 3, sort: 'taken', order: 'desc' }))
+    .toEqual({ root: 'a', dir: 'b/c', favorite: false, recent: false, q: 'x', tag: 't', minRating: 3, sort: 'taken', order: 'desc' });
+  expect(queryFromRoute({ ...base, view: { kind: 'favorites' } }))
+    .toMatchObject({ root: undefined, dir: undefined, favorite: true, recent: false });
+  expect(queryFromRoute({ ...base, view: { kind: 'recent' }, sort: 'viewed', order: 'desc' }))
+    .toMatchObject({ favorite: false, recent: true, sort: 'viewed' });
 });

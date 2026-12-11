@@ -1,5 +1,6 @@
 import { writable, type Readable } from 'svelte/store';
-import type { ImageDTO } from './api';
+import type { ImageDTO, ImageQuery } from './api';
+import type { RouteState } from './route';
 
 export const PAGE_SIZE = 60;
 /** Höchstes Limit, das der Server je Anfrage erlaubt. */
@@ -119,4 +120,16 @@ export function loadScroll(key: string): number {
     const n = Number(sessionStorage.getItem(SCROLL_PREFIX + key));
     return Number.isFinite(n) && n > 0 ? n : 0;
   } catch { return 0; }
+}
+
+/** Listenabfrage (ohne Seitenangaben) zu einer Route; Galerie und Diashow nutzen dieselben Filter und Sortierung. */
+export function queryFromRoute(r: RouteState): Omit<ImageQuery, 'offset' | 'limit'> {
+  const v = r.view;
+  return {
+    root: v.kind === 'folder' ? v.root : undefined,
+    dir: v.kind === 'folder' ? v.dir : undefined,
+    favorite: v.kind === 'favorites',
+    recent: v.kind === 'recent',
+    q: r.q, tag: r.tag, minRating: r.minRating, sort: r.sort, order: r.order,
+  };
 }

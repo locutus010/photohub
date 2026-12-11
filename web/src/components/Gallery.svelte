@@ -3,7 +3,7 @@
   import { getImage, listImages, whenWritesSettled } from '../lib/api';
   import { route, routeToUrl, type RouteState } from '../lib/route';
   import { justify } from '../lib/justify';
-  import { createGallery, loadScroll, PAGE_SIZE, saveScroll } from '../lib/gallery';
+  import { createGallery, loadScroll, PAGE_SIZE, queryFromRoute, saveScroll } from '../lib/gallery';
   import { toast } from '../lib/toast';
   import Toolbar from './Toolbar.svelte';
   import ImageCard from './ImageCard.svelte';
@@ -12,19 +12,16 @@
   // Der Schlüssel ignoriert `image`, damit das Öffnen eines Bildes die Liste nicht verwirft.
   const keyOf = (r: RouteState) => routeToUrl({ ...r, image: null });
   const queryFor = (r: RouteState) => (offset: number, limit = PAGE_SIZE) => {
-    const v = r.view;
     return listImages({
-      root: v.kind === 'folder' ? v.root : undefined,
-      dir: v.kind === 'folder' ? v.dir : undefined,
-      favorite: v.kind === 'favorites',
-      recent: v.kind === 'recent',
-      q: r.q, tag: r.tag, minRating: r.minRating, sort: r.sort, order: r.order,
+      ...queryFromRoute(r),
       offset, limit,
     });
   };
 
   const gallery = createGallery(queryFor($route));
-  let { onslideshow, onclose }: {
+  let { onslideshow, onclose, fromSlideshow = false }: {
+    /** Das geöffnete Bild stammt aus einer Diashow (kein „angesehen“). */
+    fromSlideshow?: boolean;
     onslideshow?: (startId?: number) => void;
     /** Schließt die Bildansicht (Layout entscheidet, ob per Verlauf oder durch Ersetzen). */
     onclose: () => void;
@@ -163,7 +160,7 @@
     {/each}
   </div>
   {#if $route.image !== null}
-    <ViewerOverlay id={$route.image} items={g.items} total={g.total} loadMore={gallery.loadMore} {onclose} {onslideshow} />
+    <ViewerOverlay id={$route.image} items={g.items} total={g.total} loadMore={gallery.loadMore} {onclose} {onslideshow} {fromSlideshow} />
   {/if}
   {#if settled && !g.loading && !g.error && g.items.length === 0}
     <p class="msg">Keine Bilder gefunden. Passe Suche oder Filter an.</p>

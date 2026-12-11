@@ -1,11 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ApiError, getFolders, logout, type FolderNode, type Status } from '../lib/api';
+  import { ApiError, getFolders, listIds, logout, type FolderNode, type Status } from '../lib/api';
   import { route, navigate, viewChange } from '../lib/route';
   import { statusChanges } from '../lib/status';
+  import { queryFromRoute } from '../lib/gallery';
+  import { showToast } from '../lib/toast';
   import Sidebar from './Sidebar.svelte';
   import Gallery from './Gallery.svelte';
   import StatusBadge from './StatusBadge.svelte';
+  import Slideshow from './Slideshow.svelte';
   
   let { onloggedout }: { onloggedout: () => void } = $props();
   let folders = $state<FolderNode[]>([]);
@@ -53,9 +56,30 @@
     else navigate({ image: null }, true);
   }
 
-  function onslideshow(_startId?: number) {
-    // TODO(Task 10): Diashow starten
+  // Diashow über der Galerie; `endedOn` ist das Bild, auf dem sie endete (die Ansicht meldet es nicht als angesehen).
+  let slideshow = $state<{ ids: number[]; startId: number | null } | null>(null);
+  let endedOn = $state<number | null>(null);
+  let starting = false;
+  async function onslideshow(startId?: number) {
+    if (slideshow || starting) return;
+    starting = true;
+    try {
+      const ids = await listIds(queryFromRoute($route));
+      if (ids.length === 0) showToast('Keine Bilder für die Diashow');
+      else slideshow = { ids, startId: startId ?? null };
+    } catch {
+      showToast('Diashow konnte nicht gestartet werden.');
+    } finally {
+      starting = false;
+    }
   }
+  function slideshowEnded(lastId: number | null) {
+    slideshow = null;
+    if (lastId === null) return;
+    endedOn = lastId;
+    if (lastId !== $route.image) navigate({ image: lastId }, $route.image !== null);
+  }
+  $effect(() => { if ($route.image === null) endedOn = null; });
 
   async function doLogout() {
     try { await logout(); } catch { /* trotzdem zur Anmeldung */ }
@@ -72,9 +96,12 @@
   </header>
   <aside><Sidebar {folders} error={folderError} /></aside>
   <main>
-    <Gallery bind:this={gallery} {onslideshow} onclose={closeImage} />
+    <Gallery bind:this={gallery} {onslideshow} onclose={closeImage} fromSlideshow={$route.image !== null && $route.image === endedOn} />
   </main>
 </div>
+{#if slideshow}
+  <Slideshow ids={slideshow.ids} startId={slideshow.startId} onend={slideshowEnded} />
+{/if}
 
 <style>
   .shell { height: 100%; display: grid; grid-template: 52px 1fr / 260px 1fr; }

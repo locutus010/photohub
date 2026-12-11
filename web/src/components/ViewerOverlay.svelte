@@ -12,7 +12,7 @@
   import ExifDetails from './ExifDetails.svelte';
   import MapView from './MapView.svelte';
 
-  let { id, items, total, loadMore, onclose, onslideshow }: {
+  let { id, items, total, loadMore, onclose, onslideshow, fromSlideshow = false }: {
     id: number;
     items: { id: number }[];
     total: number;
@@ -20,6 +20,8 @@
     onclose: () => void;
     /** Leertaste: Diashow ab diesem Bild. */
     onslideshow?: (startId: number) => void;
+    /** Das aktuelle Bild stammt aus einer Diashow und wird nicht als angesehen gemeldet. */
+    fromSlideshow?: boolean;
   } = $props();
 
   let image = $state<ImageDTO | null>(null);
@@ -59,7 +61,7 @@
     zoom = fitState();
     if (viewedId !== cur) {
       viewedId = cur;
-      markViewed(cur).catch(() => { /* nicht kritisch */ });
+      if (!fromSlideshow) markViewed(cur).catch(() => { /* nicht kritisch */ });
     }
     getImage(cur).then((v) => {
       if (destroyed || seq !== loadSeq) return;
@@ -67,7 +69,10 @@
       rating = v.rating;
       favorite = v.favorite;
       tags = v.tags ?? [];
-    }).catch(() => { /* Bild bleibt sichtbar, Seitenleiste bleibt leer */ });
+    }).catch(() => {
+      // Bild bleibt sichtbar; die Seitenleiste zeigt nicht die Daten des vorigen Bildes.
+      if (!destroyed && seq === loadSeq) image = null;
+    });
   });
 
   // Die direkten Nachbarn werden vorab geladen.
@@ -222,7 +227,7 @@
     {:else}
       {#key id}
         <!-- Die Ausrichtung aus den EXIF-Daten wendet der Browser selbst an. -->
-        <img bind:this={img} src={fileUrl(id)} alt={image?.name ?? ''} draggable="false"
+        <img bind:this={img} src={fileUrl(id)} alt={image && !stale ? image.name : ''} draggable="false"
           style:transform={`translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`}
           onerror={() => (imgError = true)} />
       {/key}

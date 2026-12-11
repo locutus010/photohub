@@ -221,6 +221,9 @@
   <button type="button" class="close" onclick={onclose} aria-label="Schließen (Esc)">
     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
   </button>
+  {#if onslideshow}
+    <button type="button" class="show" onclick={() => onslideshow?.(id)} title="Diashow ab diesem Bild (Leertaste)">▶ Diashow</button>
+  {/if}
   {#if image}
     <button type="button" class="close details" onclick={togglePanel} aria-pressed={panelOpen}
       aria-label="Details, Bewertung und Tags (i)" title="Details, Bewertung und Tags (i)">
@@ -284,6 +287,9 @@
     width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--text-dim); }
   .close:hover { color: var(--text); border-color: var(--text-faint); }
   .details { right: auto; left: 16px; }
+  .show { position: fixed; top: 12px; right: 64px; z-index: 3; height: 36px; padding: 0 12px;
+    border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--accent); }
+  .show:hover { background: var(--surface-hi); }
   .details[aria-pressed='true'] { color: var(--accent); border-color: var(--accent); }
   .close svg, .nav svg { stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; fill: none; }
   .counter { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); z-index: 3; margin: 0;

@@ -44,7 +44,7 @@ internal/scan       Ordner einlesen, mit DB abgleichen
 internal/media      exiftool (EXIF), Fingerabdruck, Testbilder
 internal/db         SQLite, Migrationen
 internal/config     PH_*-Umgebungsvariablen
-web/                Svelte-Oberfläche (Vite, Vitest, Leaflet)
+web/                Svelte-Oberfläche (Vite, Vitest, Leaflet, MapLibre für den Kartenhintergrund)
 ```
 
 ## Invarianten
@@ -62,6 +62,8 @@ web/                Svelte-Oberfläche (Vite, Vitest, Leaflet)
 - **Drehung durch den Nutzer** steht nur in der Datenbank (`images.rotation`, Grad im Uhrzeigersinn,
   zusätzlich zur EXIF-Ausrichtung); der Browser dreht per CSS. Vorschau, HEIC-JPEG und
   `width`/`height` bleiben ungedreht. Jede Ansicht, die ein Bild zeigt, muss sie anwenden.
+- **Karten sind englisch beschriftet**: Hintergrund nur über `addBaseMap` (`web/src/lib/basemap.ts`);
+  `mapstyle.ts` schreibt den OpenFreeMap-Stil auf englische Namen um. Nie `name_en` verwenden.
 - Oberflächentexte, Logs und Fehlermeldungen deutsch, Code-Bezeichner englisch.
 
 ## Commits

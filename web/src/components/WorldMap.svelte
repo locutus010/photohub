@@ -4,7 +4,7 @@
   import 'leaflet/dist/leaflet.css';
   import { MarkerClusterGroup } from 'leaflet.markercluster';
   import { listPoints, type ImageQuery, type MapPoint } from '../lib/api';
-  import { MAX_ZOOM, osmLayer } from '../lib/osm';
+  import { addBaseMap, MAX_ZOOM } from '../lib/basemap';
 
   let { query, version = 0, onopen, oncount }: {
     /** Filter der Ansicht; ändern sie sich, zeigt die Karte wieder alle Pins. */
@@ -74,7 +74,7 @@
 
   onMount(() => {
     map = L.map(el!, { minZoom: 1, maxZoom: MAX_ZOOM, worldCopyJump: true }).setView([25, 10], 2);
-    osmLayer().addTo(map);
+    addBaseMap(map);
     const ro = new ResizeObserver(() => map?.invalidateSize());
     ro.observe(el!);
     return () => {

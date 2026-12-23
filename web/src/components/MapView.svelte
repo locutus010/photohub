@@ -3,7 +3,7 @@
   import L from 'leaflet';
   import 'leaflet/dist/leaflet.css';
   import { formatCoord, osmLink } from '../lib/exif';
-  import { osmLayer } from '../lib/osm';
+  import { addBaseMap, MAX_ZOOM } from '../lib/basemap';
 
   let { lat, lon, alt = null, visible = true }: {
     lat: number;
@@ -19,8 +19,8 @@
 
   onMount(() => {
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#8fb8d9';
-    map = L.map(el!, { zoomControl: true }).setView([lat, lon], 13);
-    osmLayer().addTo(map);
+    map = L.map(el!, { zoomControl: true, maxZoom: MAX_ZOOM }).setView([lat, lon], 13);
+    addBaseMap(map);
     marker = L.circleMarker([lat, lon], {
       radius: 8, color: accent, weight: 2, fillColor: accent, fillOpacity: 0.8,
     }).addTo(map);

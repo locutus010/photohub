@@ -86,8 +86,10 @@ umschalten. Nahe Bilder stehen dort als Gruppe mit Anzahl; beim Hineinzoomen tei
 einzelne Pins, ein Klick darauf öffnet das Bild. Bilder ohne GPS-Daten fehlen auf der Karte.
 
 Die Karte in der Bildansicht zeigt den Aufnahmeort des einzelnen Bildes. Beide Karten brauchen
-**Internet im Browser**: Die Kartenkacheln lädt der Browser direkt von openstreetmap.org. Ohne
-Internetzugang im Browser bleibt die Karte leer; alles andere funktioniert.
+**Internet im Browser**: Den Kartenhintergrund lädt der Browser direkt von openfreemap.org
+(OpenStreetMap-Daten, kein Schlüssel nötig) und zeichnet ihn mit WebGL. Orte sind weltweit englisch
+beschriftet; was es nur in anderer Schrift gibt, bleibt ohne Namen. Ohne Internetzugang im Browser
+bleibt der Hintergrund leer; alles andere funktioniert.
 
 ## Umgebungsvariablen
 

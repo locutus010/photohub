@@ -30,7 +30,9 @@ es mit diesem Entwurf nicht mehr. Vom Nutzer freigegeben am 2026-12-23.
 - Ein Klick auf einen einzelnen Pin öffnet die gewohnte Bildansicht. Blättern und Diashow laufen
   durch die Fotos mit Ort. Nach dem Schließen steht derselbe Kartenausschnitt da.
 - Die Karte beginnt so, dass alle Pins sichtbar sind, auch nach einer Filteränderung.
-- Kacheln wie bisher von OpenStreetMap, geladen vom Browser.
+- Kartenhintergrund mit englischer Beschriftung (Nachtrag des Nutzers): Die Kacheln von
+  openstreetmap.org zeigen nur die Landessprache, deshalb Vektorkarten von OpenFreeMap (MapLibre in
+  Leaflet), geladen vom Browser. CARTO schied aus: Schlüssel nötig, Sprache nicht wählbar.
 
 ## Betrachtete Wege
 

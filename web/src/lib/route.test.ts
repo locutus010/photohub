@@ -104,3 +104,26 @@ test('modeChange swaps the sorting only when the timeline is involved', () => {
   expect(routeToUrl({ ...recent, ...modeChange(recent, 'grid') })).toBe('/recent');
   expect(routeToUrl({ ...recent, ...viewChange(recent, { kind: 'folder', root: 'A', dir: '' }) })).toBe('/folder/A?timeline=1');
 });
+
+test('album has its own address and tells its story from the start', () => {
+  const r = parseRoute(new URL('http://x/album/3'));
+  expect(r).toMatchObject({ view: { kind: 'album', id: 3 }, sort: 'taken', order: 'asc', mode: 'grid' });
+  expect(routeToUrl(r)).toBe('/album/3');
+  for (const url of ['/album/3?timeline=1', '/album/3?q=meer&map=1', '/album/3?order=desc', '/album/3?sort=name']) {
+    expect(routeToUrl(parseRoute(new URL(url, 'http://x')))).toBe(url);
+  }
+  expect(parseRoute(new URL('http://x/album/3?timeline=1'))).toMatchObject({ mode: 'timeline', order: 'asc' });
+  for (const bad of ['x', '0', '-1', '1.5', '3/4', '']) {
+    expect(parseRoute(new URL('http://x/album/' + bad)).view).toEqual({ kind: 'all' });
+  }
+});
+
+test('viewChange switches to the order of albums and back', () => {
+  const album = { kind: 'album', id: 3 } as const;
+  const timeline = parseRoute(new URL('http://x/?timeline=1'));
+  expect(viewChange(timeline, album)).toMatchObject({ sort: 'taken', order: 'asc' });
+  const inAlbum = parseRoute(new URL('http://x/album/3?timeline=1'));
+  expect(viewChange(inAlbum, { kind: 'all' })).toMatchObject({ sort: 'taken', order: 'desc' });
+  // Zwischen Alben bleibt die gewählte Sortierung.
+  expect(viewChange(parseRoute(new URL('http://x/album/3?sort=name')), { kind: 'album', id: 4 })).not.toHaveProperty('sort');
+});

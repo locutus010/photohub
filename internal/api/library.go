@@ -16,6 +16,7 @@ import (
 const (
 	defaultLimit = 60
 	maxLimit     = 200
+	maxIDsBody   = 16 << 20 // Anfragen mit ID-Listen: Platz für über eine Million Bilder
 )
 
 // PreviewStats sind die Zähler der Vorschau-Warteschlange (ab Task 8 befüllt).
@@ -231,6 +232,14 @@ func parseQuery(w http.ResponseWriter, r *http.Request, paging bool) (db.Query, 
 		Located: p.Get("located") == "1",
 		Sort:    p.Get("sort"),
 	}
+	if s := p.Get("album"); s != "" {
+		id, err := strconv.ParseInt(s, 10, 64)
+		if err != nil || id <= 0 {
+			writeError(w, http.StatusBadRequest, "Ungültiger Parameter album")
+			return q, false
+		}
+		q.Album = id
+	}
 	type intParam struct {
 		key string
 		dst *int
@@ -375,14 +384,16 @@ func (h *libraryHandler) timeline(w http.ResponseWriter, r *http.Request) {
 // batch ändert viele Bilder auf einmal.
 func (h *libraryHandler) batch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		IDs        []int64  `json:"ids"`
-		Rating     *int     `json:"rating"`
-		Favorite   *bool    `json:"favorite"`
-		Turn       int      `json:"turn"`
-		AddTags    []string `json:"addTags"`
-		RemoveTags []string `json:"removeTags"`
+		IDs         []int64  `json:"ids"`
+		Rating      *int     `json:"rating"`
+		Favorite    *bool    `json:"favorite"`
+		Turn        int      `json:"turn"`
+		AddTags     []string `json:"addTags"`
+		RemoveTags  []string `json:"removeTags"`
+		AddAlbum    int64    `json:"addAlbum"`
+		RemoveAlbum int64    `json:"removeAlbum"`
 	}
-	if !decodeBodyMax(w, r, &body, 16<<20) { // Platz für über eine Million IDs
+	if !decodeBodyMax(w, r, &body, maxIDsBody) {
 		return
 	}
 	if body.Rating != nil && (*body.Rating < 0 || *body.Rating > 5) {
@@ -395,7 +406,12 @@ func (h *libraryHandler) batch(w http.ResponseWriter, r *http.Request) {
 	}
 	n, err := h.deps.DB.ChangeImages(body.IDs, db.Change{
 		Rating: body.Rating, Favorite: body.Favorite, Turn: body.Turn, AddTags: body.AddTags, DropTags: body.RemoveTags,
+		AddAlbum: body.AddAlbum, DropAlbum: body.RemoveAlbum,
 	})
+	if errors.Is(err, db.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "Album nicht gefunden")
+		return
+	}
 	if err != nil {
 		h.fail(w, r, err)
 		return

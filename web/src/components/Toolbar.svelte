@@ -65,7 +65,8 @@
       <button type="button" aria-pressed={$route.mode === m.value} onclick={() => navigate(modeChange($route, m.value))}>{m.label}</button>
     {/each}
   </div>
-  <input class="search" type="search" placeholder={$route.view.kind === 'folder' ? 'In diesem Ordner suchen …' : 'Alle Ordner durchsuchen …'} aria-label="Suchen"
+  <input class="search" type="search" placeholder={$route.view.kind === 'folder' ? 'In diesem Ordner suchen …'
+    : $route.view.kind === 'album' ? 'In diesem Album suchen …' : 'Alle Ordner durchsuchen …'} aria-label="Suchen"
     bind:value={search} oninput={onsearch} />
   <select aria-label="Tag" value={$route.tag} onchange={(e) => navigate({ tag: e.currentTarget.value, image: null })}>
     <option value="">Alle Tags</option>

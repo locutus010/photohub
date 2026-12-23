@@ -131,6 +131,7 @@ export function queryFromRoute(r: RouteState): Omit<ImageQuery, 'offset' | 'limi
   return {
     root: v.kind === 'folder' ? v.root : undefined,
     dir: v.kind === 'folder' ? v.dir : undefined,
+    album: v.kind === 'album' ? v.id : undefined,
     favorite: v.kind === 'favorites',
     recent: v.kind === 'recent',
     located: r.mode === 'map', // Blättern und Diashow laufen auf der Karte nur durch Bilder mit Ort

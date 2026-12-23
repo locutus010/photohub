@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { ApiError, getFolders, listIds, logout, type FolderNode, type Status } from '../lib/api';
   import { route, navigate, viewChange } from '../lib/route';
+  import { loadAlbums } from '../lib/albums';
   import { statusChanges } from '../lib/status';
   import { queryFromRoute } from '../lib/gallery';
   import type { IdList } from '../lib/rotation';
@@ -26,7 +27,10 @@
       if (!(err instanceof ApiError && err.status === 401)) folderError = 'Ordner konnten nicht geladen werden.';
     }
   }
-  onMount(loadFolders);
+  onMount(() => {
+    loadFolders();
+    loadAlbums();
+  });
 
   // Nach einem Scan ändern sich Baum und Liste; fertige Vorschauen ersetzen Platzhalter.
   function onstatus(s: Status) {

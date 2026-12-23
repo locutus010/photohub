@@ -26,7 +26,10 @@ export type Timeline = { months: Month[]; images: TimelineImage[] };
 /** Änderung an vielen Bildern; `turn` dreht jedes Bild um diesen Winkel weiter. */
 export type BatchChange = {
   rating?: number; favorite?: boolean; turn?: Rotation; addTags?: string[]; removeTags?: string[];
+  /** Album, in das die Bilder kommen bzw. aus dem sie entfernt werden. */
+  addAlbum?: number; removeAlbum?: number;
 };
+export type Album = { id: number; name: string; count: number };
 export type FolderNode = { name: string; root: string; dir: string; count: number; children: FolderNode[] };
 export type AuthState = { authenticated: boolean; setupRequired: boolean };
 export type ImageList = { items: ImageDTO[]; total: number };
@@ -39,7 +42,7 @@ export type Status = {
   previews: { pending: number; done: number; failed: number };
 };
 export type ImageQuery = {
-  root?: string; dir?: string; q?: string; tag?: string; place?: string; minRating?: number;
+  root?: string; dir?: string; album?: number; q?: string; tag?: string; place?: string; minRating?: number;
   favorite?: boolean; recent?: boolean; located?: boolean; sort?: Sort | 'timeline'; order?: 'asc' | 'desc'; offset?: number; limit?: number;
 };
 
@@ -106,6 +109,7 @@ function queryString(q: Omit<ImageQuery, 'offset' | 'limit'> & { offset?: number
   const p = new URLSearchParams();
   if (q.root) p.set('root', q.root);
   if (q.dir) p.set('dir', q.dir);
+  if (q.album) p.set('album', String(q.album));
   if (q.q) p.set('q', q.q);
   if (q.tag) p.set('tag', q.tag);
   if (q.place) p.set('place', q.place);
@@ -143,6 +147,10 @@ export const putTags = (id: number, tags: string[]) => request<ImageDTO>('PUT', 
 export const markViewed = (id: number) => request<void>('POST', `/api/images/${id}/viewed`);
 export const getTags = () => request<TagCount[]>('GET', '/api/tags');
 export const getPlaces = () => request<PlaceCount[]>('GET', '/api/places');
+export const getAlbums = () => request<Album[]>('GET', '/api/albums');
+export const createAlbum = (name: string, ids: number[] = []) => request<Album>('POST', '/api/albums', { name, ids });
+export const renameAlbum = (id: number, name: string) => request<Album>('PATCH', `/api/albums/${id}`, { name });
+export const deleteAlbum = (id: number) => request<void>('DELETE', `/api/albums/${id}`);
 export const getStatus = () => request<Status>('GET', '/api/status');
 export const triggerScan = () => request<void>('POST', '/api/scan');
 export const thumbUrl = (id: number) => `/api/images/${id}/thumb`;

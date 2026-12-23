@@ -1,17 +1,26 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { getTags, type BatchChange } from '../lib/api';
+  import { albums } from '../lib/albums';
+  import AlbumName from './AlbumName.svelte';
   import RotateButton from './RotateButton.svelte';
 
-  let { count, busy, onall, onclear, onchange }: {
+  let { count, busy, album, height = $bindable(0), onall, onclear, onchange, onnewalbum }: {
     count: number;
     /** Eine Änderung läuft: Bedienelemente gesperrt. */
     busy: boolean;
+    /** Das gezeigte Album; null = eine andere Ansicht. */
+    album: number | null;
+    /** Höhe der Leiste; schmal bricht sie auf mehrere Zeilen um. */
+    height?: number;
     onall: () => void;
     onclear: () => void;
     onchange: (change: BatchChange) => void;
+    /** Legt ein Album mit der Auswahl an; false = nicht gelungen. */
+    onnewalbum: (name: string) => Promise<boolean>;
   } = $props();
   let tag = $state('');
+  let naming = $state(false);
   let known = $state<string[]>([]);
 
   onMount(async () => {
@@ -19,6 +28,16 @@
       known = (await getTags()).map((t) => t.name);
     } catch { /* ohne Vorschläge weiter */ }
   });
+
+  function pickAlbum(value: string) {
+    if (value === 'new') naming = true;
+    else onchange({ addAlbum: Number(value) });
+  }
+  async function saveAlbum(name: string) {
+    const ok = await onnewalbum(name);
+    if (ok) naming = false;
+    return ok;
+  }
 
   function changeTag(kind: 'addTags' | 'removeTags') {
     const t = tag.trim();
@@ -29,7 +48,7 @@
   }
 </script>
 
-<div class="bar" role="toolbar" aria-label="Auswahl bearbeiten">
+<div class="bar" bind:offsetHeight={height} role="toolbar" aria-label="Auswahl bearbeiten">
   <span class="count" aria-live="polite">{count.toLocaleString('de')} ausgewählt</span>
   <button type="button" disabled={busy} onclick={onall}>Alle auswählen</button>
   <select aria-label="Bewertung setzen" disabled={busy} value=""
@@ -51,6 +70,19 @@
     <button type="button" disabled={busy || !tag.trim()} onclick={() => changeTag('removeTags')}>Entfernen</button>
   </span>
   <datalist id="selection-tags">{#each known as t (t)}<option value={t}></option>{/each}</datalist>
+  {#if naming}
+    <AlbumName label="Name des neuen Albums" onsave={saveAlbum} oncancel={() => (naming = false)} />
+  {:else}
+    <select class="album" aria-label="Zu Album hinzufügen" disabled={busy} value=""
+      onchange={(e) => { const v = e.currentTarget.value; e.currentTarget.value = ''; pickAlbum(v); }}>
+      <option value="" disabled hidden>Zu Album …</option>
+      <option value="new">Neues Album …</option>
+      {#each ($albums ?? []).filter((a) => a.id !== album) as a (a.id)}<option value={String(a.id)}>{a.name}</option>{/each}
+    </select>
+  {/if}
+  {#if album !== null}
+    <button type="button" disabled={busy} onclick={() => onchange({ removeAlbum: album })}>Aus Album entfernen</button>
+  {/if}
   <button type="button" class="clear" onclick={onclear} title="Auswahl aufheben (Esc)">Aufheben</button>
 </div>
 
@@ -71,5 +103,6 @@
   .group > :last-child { border-radius: 0 var(--radius) var(--radius) 0; }
   .turn { display: inline-flex; padding: 0 4px; }
   .turn :global(button) { color: var(--text); }
+  .album { max-width: 200px; }
   .clear { color: var(--text-dim); }
 </style>

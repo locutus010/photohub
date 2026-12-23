@@ -12,10 +12,13 @@ type Change struct {
 	Turn     int // Grad im Uhrzeigersinn, zusätzlich zur bisherigen Drehung jedes Bildes
 	AddTags  []string
 	DropTags []string
+	// Alben (ID); 0 = keines.
+	AddAlbum, DropAlbum int64
 }
 
 // ChangeImages wendet die Änderung auf alle genannten Bilder an, ganz oder gar nicht, und liefert
-// die Zahl der gefundenen Bilder. Unbekannte IDs werden übergangen.
+// die Zahl der gefundenen Bilder. Unbekannte Bilder werden übergangen; gibt es das Album AddAlbum
+// nicht (mehr), ist das Ergebnis ErrNotFound.
 func (d *DB) ChangeImages(ids []int64, c Change) (int, error) {
 	if c.Rating != nil && (*c.Rating < 0 || *c.Rating > 5) {
 		return 0, fmt.Errorf("Bewertung %d außerhalb von 0 bis 5", *c.Rating)
@@ -42,6 +45,19 @@ func (d *DB) ChangeImages(ids []int64, c Change) (int, error) {
 	var n int
 	if err := tx.QueryRow("SELECT COUNT(*) FROM images WHERE id "+in, list).Scan(&n); err != nil {
 		return 0, err
+	}
+	if c.AddAlbum != 0 {
+		var known bool
+		if err := tx.QueryRow("SELECT EXISTS (SELECT 1 FROM albums WHERE id = ?)", c.AddAlbum).Scan(&known); err != nil {
+			return 0, err
+		}
+		if !known {
+			return 0, ErrNotFound
+		}
+		exec(addToAlbum, c.AddAlbum, list)
+	}
+	if c.DropAlbum != 0 {
+		exec("DELETE FROM album_images WHERE album_id = ? AND image_id "+in, c.DropAlbum, list)
 	}
 	if c.Rating != nil {
 		exec("UPDATE images SET rating = ? WHERE id "+in, *c.Rating, list)

@@ -12,6 +12,7 @@ type Query struct {
 	Root, Dir        string // beide leer = alle Ordner; Dir "" mit Root gesetzt = Wurzelebene. Nicht rekursiv.
 	Text, Tag        string
 	Place            string // Länderkürzel oder Schlüssel aus ListPlaces
+	Album            int64  // 0 = keine Einschränkung
 	MinRating        int
 	Favorite, Recent bool
 	Located          bool   // nur Bilder mit Aufnahmeort
@@ -59,6 +60,10 @@ func (q Query) where() (string, []any) {
 	if q.Place != "" {
 		where = append(where, "country <> '' AND (country = ? OR "+placeKey+" = ?)")
 		args = append(args, q.Place, q.Place)
+	}
+	if q.Album != 0 {
+		where = append(where, "id IN (SELECT image_id FROM album_images WHERE album_id = ?)")
+		args = append(args, q.Album)
 	}
 	if q.MinRating > 0 {
 		where = append(where, "rating >= ?")

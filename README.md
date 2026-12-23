@@ -91,6 +91,13 @@ Leiste unten bewertet, setzt Favoriten, dreht und vergibt oder entfernt Tags fü
 Bilder. „Alle auswählen“ meint alle Treffer der Ansicht. Rückgängig machen lässt sich das nicht; ab
 100 Bildern fragt Photohub deshalb nach.
 
+## Alben
+
+Ein Album sammelt Bilder quer über alle Ordner, etwa „Japan 2024“. „+“ in der Seitenleiste legt es an;
+gefüllt wird es über die Mehrfachauswahl mit „Zu Album …“. Im Album entfernt „Aus Album entfernen“ die
+ausgewählten Bilder wieder. Alben stehen nur in der Datenbank: Weder das Entfernen noch das Löschen
+eines Albums löscht Fotos. Ein Bild kann in mehreren Alben sein.
+
 ## Orte
 
 Aus den GPS-Daten ermittelt Photohub Stadt, Region und Land, ohne Internet und ohne die Koordinaten
@@ -101,7 +108,7 @@ das Nachbarland herauskommen. Die Ortsliste stammt von [GeoNames](https://www.ge
 
 ## Karte
 
-„Alle“, „Favoriten“ und „Zuletzt angesehen“ lassen sich mit `Karte` auf eine Weltkarte umschalten. Nahe Bilder stehen dort als Gruppe mit Anzahl; beim Hineinzoomen teilt sie sich in
+„Alle“, „Favoriten“, „Zuletzt angesehen“ und Alben lassen sich mit `Karte` auf eine Weltkarte umschalten. Nahe Bilder stehen dort als Gruppe mit Anzahl; beim Hineinzoomen teilt sie sich in
 einzelne Pins. Darüberfahren zeigt eine Vorschau, ein Klick öffnet das Bild. Bilder ohne GPS-Daten fehlen auf der Karte.
 
 Die Karte in der Bildansicht zeigt den Aufnahmeort des einzelnen Bildes. Beide Karten brauchen

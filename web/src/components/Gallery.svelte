@@ -1,13 +1,18 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { changeImages, getImage, listIds, listImages, whenWritesSettled, type BatchChange, type ImageDTO } from '../lib/api';
-  import { navigate, route, routeToUrl, type RouteState } from '../lib/route';
+  import {
+    ApiError, changeImages, createAlbum, deleteAlbum, getImage, listIds, listImages, renameAlbum, whenWritesSettled,
+    type BatchChange, type ImageDTO,
+  } from '../lib/api';
+  import { albums, loadAlbums } from '../lib/albums';
+  import { navigate, route, routeToUrl, viewChange, type RouteState } from '../lib/route';
   import { justify } from '../lib/justify';
   import { visibleRange } from '../lib/virtual';
   import { createGallery, loadScroll, PAGE_SIZE, queryFromRoute, saveScroll } from '../lib/gallery';
   import { turned, type Rotation } from '../lib/rotation';
   import { extend, keep, NONE, selectAll, toggle, type Selection } from '../lib/selection';
   import { showToast, toast } from '../lib/toast';
+  import AlbumName from './AlbumName.svelte';
   import Toolbar from './Toolbar.svelte';
   import ImageCard from './ImageCard.svelte';
   import ViewerOverlay from './ViewerOverlay.svelte';
@@ -40,6 +45,7 @@
     if ($route.mode === 'grid') gallery.refresh();
     listVersion++;
     toolbar?.reloadFilters();
+    loadAlbums();
   }
   // Zähler für Bildansicht, Karte und Zeitleiste: sie laden nach Änderungen am Bestand neu.
   let listVersion = $state(0);
@@ -75,6 +81,7 @@
   // --- Mehrfachauswahl ---
   let selection = $state.raw<Selection>(NONE);
   let changing = $state(false);
+  let barHeight = $state(0);
   function select(id: number, range: boolean) {
     selection = range ? extend(selection, id, timeline?.order() ?? $gallery.items.map((i) => i.id)) : toggle(selection, id);
   }
@@ -96,19 +103,73 @@
     changing = true;
     try {
       const { changed } = await changeImages(ids, c);
-      showToast(changed === 1 ? '1 Bild geändert.' : `${changed.toLocaleString('de')} Bilder geändert.`);
+      const what = c.addAlbum ? `jetzt im Album „${albumName(c.addAlbum)}“` : c.removeAlbum ? 'aus dem Album entfernt' : 'geändert';
+      showToast(`${pictures(changed)} ${what}.`);
       if (key !== currentKey) return;
       libraryChanged();
       const { ids: left } = await loadIds();
       if (key === currentKey) selection = keep(selection, left);
-    } catch {
-      showToast('Änderung konnte nicht gespeichert werden.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) { // das Album wurde anderswo gelöscht
+        loadAlbums();
+        showToast(`${err.message}.`);
+      } else showToast('Änderung konnte nicht gespeichert werden.');
     } finally {
       changing = false;
     }
   }
+  const pictures = (n: number) => (n === 1 ? '1 Bild' : `${n.toLocaleString('de')} Bilder`);
+
+  // --- Alben ---
+  const albumId = $derived($route.view.kind === 'album' ? $route.view.id : null);
+  const album = $derived($albums?.find((a) => a.id === albumId) ?? null);
+  const empty = $derived(album?.count === 0);
+  let renaming = $state(false);
+  const albumName = (id: number) => $albums?.find((a) => a.id === id)?.name ?? '';
+  const albumError = (err: unknown, otherwise: string) =>
+    showToast(err instanceof ApiError && (err.status === 409 || err.status === 404) ? `${err.message}.` : otherwise);
+
+  async function newAlbum(name: string): Promise<boolean> {
+    changing = true;
+    try {
+      const a = await createAlbum(name, [...selection.ids]);
+      showToast(`Album „${a.name}“ mit ${a.count === 1 ? '1 Bild' : `${a.count.toLocaleString('de')} Bildern`} angelegt.`);
+      loadAlbums();
+      return true;
+    } catch (err) {
+      albumError(err, 'Album konnte nicht angelegt werden.');
+      return false;
+    } finally {
+      changing = false;
+    }
+  }
+  async function rename(name: string): Promise<boolean> {
+    if (!album) return false;
+    try {
+      await renameAlbum(album.id, name);
+      await loadAlbums();
+      renaming = false;
+      return true;
+    } catch (err) {
+      albumError(err, 'Album konnte nicht umbenannt werden.');
+      return false;
+    }
+  }
+  async function removeAlbum() {
+    if (!album || !confirm(`Album „${album.name}“ löschen? Die Fotos bleiben erhalten.`)) return;
+    const { id, name } = album;
+    try {
+      await deleteAlbum(id);
+      showToast(`Album „${name}“ gelöscht.`);
+      if (albumId === id) navigate(viewChange($route, { kind: 'all' }), true);
+    } catch (err) {
+      albumError(err, 'Album konnte nicht gelöscht werden.');
+    }
+    loadAlbums();
+  }
+
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== 'Escape' || selection.ids.size === 0 || $route.image !== null) return;
+    if (e.defaultPrevented || e.key !== 'Escape' || selection.ids.size === 0 || $route.image !== null) return;
     selection = NONE;
   }
 
@@ -151,6 +212,7 @@
     const v = $route.view;
     if (v.kind === 'favorites') return 'Favoriten';
     if (v.kind === 'recent') return 'Zuletzt angesehen';
+    if (v.kind === 'album') return album?.name ?? ($albums ? 'Album nicht gefunden' : 'Album');
     if (v.kind === 'folder') return [v.root, ...(v.dir ? v.dir.split('/') : [])].join(' / ');
     return $route.q ? `Suche: ${$route.q}` : 'Alle Bilder';
   });
@@ -190,6 +252,7 @@
     raf = 0;
     currentKey = key;
     selection = NONE;
+    renaming = false;
     gallery.reset(queryFor($route));
     start(key, target);
   });
@@ -244,23 +307,38 @@
 
 <svelte:window {onkeydown} />
 
-<section bind:this={root} class:map={$route.mode === 'map'} class:picking={selection.ids.size > 0}>
-  <h2>{title}</h2>
-  <Toolbar bind:this={toolbar} {onslideshow} located={$route.mode === 'map' ? mapCount?.located : null}
-    total={$route.mode === 'map' ? (mapCount?.total ?? null) : $route.mode === 'timeline' ? timelineCount
+<section bind:this={root} class:map={$route.mode === 'map'}
+  style:padding-bottom={selection.ids.size > 0 ? `${barHeight + 32}px` : null}>
+  {#if album && renaming}
+    <div class="title"><AlbumName value={album.name} label="Name des Albums" onsave={rename} oncancel={() => (renaming = false)} /></div>
+  {:else}
+    <div class="title">
+      <h2>{title}</h2>
+      {#if album}
+        <button type="button" onclick={() => (renaming = true)}>Umbenennen</button>
+        <button type="button" onclick={removeAlbum}>Löschen</button>
+      {/if}
+    </div>
+  {/if}
+  <Toolbar bind:this={toolbar} {onslideshow} located={$route.mode === 'map' && !empty ? mapCount?.located : null}
+    total={empty ? 0 : $route.mode === 'map' ? (mapCount?.total ?? null) : $route.mode === 'timeline' ? timelineCount
       : currentLoaded || g.total ? g.total : null} />
   {#if g.error}
     <p class="msg err" role="alert">
       {g.error} <button type="button" onclick={() => gallery.loadMore()}>Erneut versuchen</button>
     </p>
   {/if}
-  {#if $route.mode === 'map'}
+  {#if empty}
+    <p class="msg">Dieses Album ist noch leer. Wähle in einer anderen Ansicht Bilder über den Kreis oben rechts in der
+      Kachel aus und dann unten „Zu Album …“.</p>
+  {/if}
+  {#if $route.mode === 'map' && !empty}
     <WorldMap query={queryFromRoute($route)} version={listVersion}
       onopen={(id) => navigate({ image: id })} oncount={(c) => (mapCount = c)} />
-  {:else if $route.mode === 'timeline'}
+  {:else if $route.mode === 'timeline' && !empty}
     <Timeline bind:this={timeline} query={queryFromRoute($route)} scrollKey={keyOf($route)} version={listVersion}
       {selection} onselect={select} oncount={(n) => (timelineCount = n)} />
-  {:else}
+  {:else if $route.mode === 'grid'}
   <div class="grid" bind:this={grid} bind:clientWidth={gridWidth} style:height={layout.height + 'px'}>
     {#each visible as b (g.items[b.index].id)}
       {@const image = g.items[b.index]}
@@ -276,28 +354,30 @@
     <ViewerOverlay id={$route.image} items={g.items} {loadIds} {listVersion} {onclose} {onslideshow} {fromSlideshow}
       onrotated={(id, rotation) => update(id, { rotation })} />
   {/if}
-  {#if $route.mode === 'grid' && settled && !g.loading && !g.error && g.items.length === 0}
+  {#if $route.mode === 'grid' && settled && !g.loading && !g.error && g.items.length === 0 && !empty}
     <p class="msg">Keine Bilder gefunden. Passe Suche oder Filter an.</p>
   {/if}
   {#if g.loading}<p class="msg" aria-live="polite">Lädt …</p>{/if}
   <div bind:this={sentinel} class="sentinel"></div>
 </section>
 {#if selection.ids.size > 0 && $route.image === null}
-  <SelectionBar count={selection.ids.size} busy={changing} onall={pickAll} onclear={() => (selection = NONE)} onchange={change} />
+  <SelectionBar bind:height={barHeight} count={selection.ids.size} busy={changing} album={albumId} onnewalbum={newAlbum} onall={pickAll} onclear={() => (selection = NONE)} onchange={change} />
 {/if}
-{#if $toast}<div class="toast" class:raised={selection.ids.size > 0} role="status">{$toast}</div>{/if}
+{#if $toast}<div class="toast" style:bottom={selection.ids.size > 0 && $route.image === null ? `${barHeight + 24}px` : null} role="status">{$toast}</div>{/if}
 
 <style>
-  h2 { margin: 0 0 14px; font-size: 20px; font-weight: 400; }
+  .title { display: flex; align-items: center; gap: 6px; max-width: 100%; margin-bottom: 14px; }
+  h2 { margin: 0; font-size: 20px; font-weight: 400; overflow-wrap: anywhere; }
+  .title button { background: none; border: 0; border-radius: var(--radius); padding: 3px 8px; color: var(--text-faint); font-size: 13px; }
+  .title > h2 + button { margin-left: 6px; }
+  .title button:hover { background: var(--surface); color: var(--text); }
   .grid { position: relative; }
   section.map { height: 100%; display: flex; flex-direction: column; }
   .msg { color: var(--text-faint); margin: 24px 0; }
   .err { color: var(--danger); }
   .err button { margin-left: 8px; background: var(--surface-hi); border: 1px solid var(--line); border-radius: var(--radius); padding: 3px 10px; }
   .sentinel { height: 1px; }
-  .picking { padding-bottom: 80px; } /* Platz für die Auswahlleiste */
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50;
     background: var(--surface-hi); border: 1px solid var(--line); border-radius: var(--radius);
     padding: 8px 16px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.4); }
-  .toast.raised { bottom: 88px; }
 </style>

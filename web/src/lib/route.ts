@@ -5,7 +5,8 @@ export type View =
   | { kind: 'folder'; root: string; dir: string }
   | { kind: 'all' }
   | { kind: 'favorites' }
-  | { kind: 'recent' };
+  | { kind: 'recent' }
+  | { kind: 'album'; id: number };
 /** Darstellung der Treffer; Ordner haben keine Karte. */
 export type Mode = 'grid' | 'timeline' | 'map';
 export type RouteState = {
@@ -18,19 +19,21 @@ export type RouteState = {
 
 const SORTS: Sort[] = ['name', 'taken', 'date', 'rating', 'viewed'];
 
-/** Standardsortierung einer Ansicht: „Zuletzt angesehen“ und die Zeitleiste zeigen das neueste zuerst. */
+/** Standardsortierung einer Ansicht: „Zuletzt angesehen“ und die Zeitleiste zeigen das neueste zuerst,
+ * Alben erzählen von vorn. */
 export function defaultSort(view: View, mode: Mode = 'grid'): { sort: Sort; order: 'asc' | 'desc' } {
+  if (view.kind === 'album') return { sort: 'taken', order: 'asc' };
   if (mode === 'timeline') return { sort: 'taken', order: 'desc' };
   return view.kind === 'recent' ? { sort: 'viewed', order: 'desc' } : { sort: 'name', order: 'asc' };
 }
 
-/** Zustandsänderung für einen Ansichtswechsel; beim Betreten oder Verlassen von
- * „Zuletzt angesehen“ gilt wieder die Standardsortierung der Zielansicht. */
+/** Zustandsänderung für einen Ansichtswechsel; hat die Zielansicht eine andere Standardsortierung
+ * als die bisherige, gilt wieder diese. */
 export function viewChange(current: RouteState, view: View): Partial<RouteState> {
   const patch: Partial<RouteState> = { view, q: '', image: null };
-  if (current.mode !== 'timeline' && (current.view.kind === 'recent') !== (view.kind === 'recent')) {
-    Object.assign(patch, defaultSort(view));
-  }
+  const from = defaultSort(current.view, current.mode);
+  const to = defaultSort(view, current.mode);
+  if (from.sort !== to.sort || from.order !== to.order) Object.assign(patch, to);
   return patch;
 }
 
@@ -47,7 +50,10 @@ export function parseRoute(url: URL): RouteState {
   const path = url.pathname;
   if (path === '/favorites') view = { kind: 'favorites' };
   else if (path === '/recent') view = { kind: 'recent' };
-  else if (path.startsWith('/folder/')) {
+  else if (path.startsWith('/album/')) {
+    const id = Number(path.slice('/album/'.length));
+    if (Number.isSafeInteger(id) && id > 0) view = { kind: 'album', id };
+  } else if (path.startsWith('/folder/')) {
     let parts: string[] = [];
     try {
       parts = path.slice('/folder/'.length).split('/').filter(Boolean).map(decodeURIComponent);
@@ -79,6 +85,7 @@ export function routeToUrl(s: RouteState): string {
   const v = s.view;
   if (v.kind === 'favorites') path = '/favorites';
   else if (v.kind === 'recent') path = '/recent';
+  else if (v.kind === 'album') path = `/album/${v.id}`;
   else if (v.kind === 'folder') {
     const segs = [v.root, ...(v.dir ? v.dir.split('/') : [])];
     path = '/folder/' + segs.map(encodeURIComponent).join('/');

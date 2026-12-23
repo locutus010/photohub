@@ -60,7 +60,7 @@
     {/if}
     <span class="marks">
       {#if heic}<span class="mark">HEIC</span>{/if}
-      {#if image.gps}<span class="mark" title="Mit Ortsangabe" aria-label="Mit Ortsangabe">
+      {#if image.gps}<span class="mark place" title="Mit Ortsangabe" aria-label="Mit Ortsangabe">
         <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M12 2a6.5 6.5 0 0 0-6.5 6.5C5.5 13.4 12 22 12 22s6.5-8.6 6.5-13.5A6.5 6.5 0 0 0 12 2zm0 9a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" /></svg>
       </span>{/if}
     </span>
@@ -94,10 +94,13 @@
   .mark { display: inline-flex; align-items: center; font-size: 11px; font-weight: 600; line-height: 1; padding: 3px 5px;
     border-radius: 3px; background: rgb(12 14 17 / 0.78); color: var(--accent); }
   .mark svg { fill: currentColor; }
+  /* Wie die Bedienleiste: erst beim Darüberfahren. HEIC bleibt immer sichtbar. */
+  .place { opacity: 0; transition: opacity 0.12s; }
+  .card:hover .place, .card:focus-within .place { opacity: 1; }
   .over { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 8px 6px; opacity: 0; transition: opacity 0.12s;
     background: linear-gradient(to top, rgb(12 14 17 / 0.88), transparent); pointer-events: none; }
   .card:hover .over, .card:focus-within .over { opacity: 1; pointer-events: auto; }
-  @media (hover: none) { .over { opacity: 1; pointer-events: auto; } }
+  @media (hover: none) { .over { opacity: 1; pointer-events: auto; } .place { opacity: 1; } }
   h3 { margin: 0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Schmale Hochformat-Kacheln: Drehen und Favorit rutschen unter die Sterne statt aus der Kachel. */
   .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-top: 2px; }

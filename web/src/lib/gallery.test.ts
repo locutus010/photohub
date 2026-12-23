@@ -171,17 +171,24 @@ test('refreshPending only fetches while a loaded item awaits its preview', async
 });
 
 test('queryFromRoute bildet die Route auf die Listenabfrage ab', () => {
-  const base = { q: '', tag: '', minRating: 0, sort: 'name' as const, order: 'asc' as const, image: null, map: false };
+  const base = { q: '', tag: '', place: '', minRating: 0, sort: 'name' as const, order: 'asc' as const, image: null, mode: 'grid' as const };
   expect(queryFromRoute({ ...base, view: { kind: 'folder', root: 'a', dir: 'b/c' }, q: 'x', tag: 't', minRating: 3, sort: 'taken', order: 'desc' }))
-    .toEqual({ root: 'a', dir: 'b/c', favorite: false, recent: false, located: false, q: 'x', tag: 't', minRating: 3, sort: 'taken', order: 'desc' });
+    .toEqual({ root: 'a', dir: 'b/c', place: '', favorite: false, recent: false, located: false, q: 'x', tag: 't', minRating: 3, sort: 'taken', order: 'desc' });
   expect(queryFromRoute({ ...base, view: { kind: 'favorites' } }))
     .toMatchObject({ root: undefined, dir: undefined, favorite: true, recent: false });
   expect(queryFromRoute({ ...base, view: { kind: 'recent' }, sort: 'viewed', order: 'desc' }))
     .toMatchObject({ favorite: false, recent: true, sort: 'viewed' });
 });
 
+test('queryFromRoute sorts the timeline by capture time and passes the place on', () => {
+  const r = { q: '', tag: '', place: 'JP', minRating: 0, sort: 'taken' as const, order: 'desc' as const, image: null };
+  const view = { kind: 'all' as const };
+  expect(queryFromRoute({ ...r, view, mode: 'timeline' })).toMatchObject({ sort: 'timeline', order: 'desc', place: 'JP', located: false });
+  expect(queryFromRoute({ ...r, view, mode: 'grid' }).sort).toBe('taken');
+});
+
 test('queryFromRoute asks for located images on the map only', () => {
-  const r = { view: { kind: 'all' as const }, q: '', tag: '', minRating: 0, sort: 'name' as const, order: 'asc' as const, image: null };
-  expect(queryFromRoute({ ...r, map: true }).located).toBe(true);
-  expect(queryFromRoute({ ...r, map: false }).located).toBe(false);
+  const r = { view: { kind: 'all' as const }, q: '', tag: '', place: '', minRating: 0, sort: 'name' as const, order: 'asc' as const, image: null };
+  expect(queryFromRoute({ ...r, mode: 'map' }).located).toBe(true);
+  expect(queryFromRoute({ ...r, mode: 'grid' }).located).toBe(false);
 });

@@ -15,6 +15,8 @@ func addImage(t *testing.T, d *DB, root, rel string) *Image {
 	return v
 }
 
+func sizeOf(v *Image) Size { return Size{v.Info.Width, v.Info.Height, v.Rotation} }
+
 func names(vs []Image) []string {
 	var out []string
 	for _, v := range vs {
@@ -381,12 +383,12 @@ func TestListPoints(t *testing.T) {
 	points, total, err := d.ListPoints(Query{})
 	require.NoError(t, err)
 	require.Equal(t, 3, total, "zählt auch Bilder ohne Ort")
-	require.Equal(t, []Point{{a.ID, 48.1, 11.5, "a.jpg"}, {b.ID, -33.85, 151.21, "b.jpg"}}, points)
+	require.Equal(t, []Point{{a.ID, 48.1, 11.5, "a.jpg", sizeOf(a)}, {b.ID, -33.85, 151.21, "b.jpg", sizeOf(b)}}, points)
 
 	points, total, err = d.ListPoints(Query{Favorite: true, Limit: 1, Offset: 1})
 	require.NoError(t, err)
 	require.Equal(t, 2, total)
-	require.Equal(t, []Point{{b.ID, -33.85, 151.21, "b.jpg"}}, points)
+	require.Equal(t, []Point{{b.ID, -33.85, 151.21, "b.jpg", sizeOf(b)}}, points)
 
 	// Blättern und Diashow auf der Karte: dieselben Bilder in derselben Reihenfolge.
 	ids, _, err := d.ListIDs(Query{Located: true})

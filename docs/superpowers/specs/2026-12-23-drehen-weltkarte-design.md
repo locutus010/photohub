@@ -18,7 +18,7 @@ es mit diesem Entwurf nicht mehr. Vom Nutzer freigegeben am 2026-12-23.
 - Sie bleibt wie Bewertung und Favorit erhalten, wenn die Datei verschoben oder geändert wird.
 - Die Kachel nimmt die neue Form an. Solange die Maus auf der Kachel steht, bleibt die Anordnung
   stehen, damit der Knopf bei mehreren Klicks nicht unter dem Zeiger wegspringt.
-- Kein Drehknopf in der Bildansicht.
+- Drehknopf auch in der Bildansicht: siehe `2026-12-23-zeitleiste-auswahl-orte-design.md`.
 
 ## Weltkarte
 

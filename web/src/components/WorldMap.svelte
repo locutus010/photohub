@@ -3,8 +3,9 @@
   import L from 'leaflet';
   import 'leaflet/dist/leaflet.css';
   import { MarkerClusterGroup } from 'leaflet.markercluster';
-  import { listPoints, type ImageQuery, type MapPoint } from '../lib/api';
+  import { listPoints, thumbUrl, type ImageQuery, type MapPoint } from '../lib/api';
   import { addBaseMap, MAX_ZOOM } from '../lib/basemap';
+  import { isQuarter, turned } from '../lib/rotation';
 
   let { query, version = 0, onopen, oncount }: {
     /** Filter der Ansicht; ändern sie sich, zeigt die Karte wieder alle Pins. */
@@ -32,8 +33,57 @@
     return L.divIcon({ className: 'ph-cluster', iconSize: [size, size], html: `<span>${n.toLocaleString('de')}</span>` });
   }
 
+  // Eine Vorschau für alle Pins; sie erscheint beim Darüberfahren oder mit dem Tastaturfokus.
+  const PREVIEW = 200;
+  const tip = L.tooltip({ direction: 'top', offset: [0, -34], opacity: 1, className: 'ph-preview' });
+  function preview(p: MapPoint, at: L.LatLng) {
+    if (!map) return;
+    const box = document.createElement('div');
+    const s = turned({ w: p.width || 4, h: p.height || 3 }, p.rotation);
+    const f = PREVIEW / Math.max(s.w, s.h);
+    const w = Math.round(s.w * f), h = Math.round(s.h * f);
+    const frame = document.createElement('div');
+    frame.className = 'frame';
+    // Die Größe steht vor dem Laden fest, sonst säße die Vorschau danach falsch.
+    frame.style.cssText = `width:${w}px;height:${h}px`;
+    const img = document.createElement('img');
+    img.alt = '';
+    const quarter = isQuarter(p.rotation);
+    img.style.cssText = `width:${quarter ? h : w}px;height:${quarter ? w : h}px;rotate:${p.rotation}deg`;
+    img.onerror = () => img.remove(); // Vorschau noch nicht fertig: nur der Name
+    img.src = thumbUrl(p.id);
+    frame.append(img);
+    const name = document.createElement('p');
+    name.style.maxWidth = `${Math.max(w, 120)}px`;
+    name.textContent = p.name;
+    box.append(frame, name);
+    tip.setLatLng(at).setContent(box);
+    // Nahe am oberen Rand klappt die Vorschau nach unten.
+    const below = map.latLngToContainerPoint(at).y < h + 90;
+    tip.options.direction = below ? 'bottom' : 'top';
+    tip.options.offset = below ? [0, 6] : [0, -34];
+    tip.openOn(map);
+  }
+  const hidePreview = () => void tip.remove();
+
+  function marker(p: MapPoint): L.Marker {
+    const m = L.marker([p.lat, p.lon], { icon: pin });
+    m.on('click', () => { hidePreview(); onopen(p.id); });
+    const show = () => preview(p, m.getLatLng()); // aufgefächerte Pins stehen neben ihrem Ort
+    m.on('mouseover', show);
+    m.on('mouseout remove', hidePreview);
+    m.on('add', () => {
+      const e = m.getElement();
+      e?.setAttribute('aria-label', p.name);
+      e?.addEventListener('focus', () => { if (e.matches(':focus-visible')) show(); });
+      e?.addEventListener('blur', hidePreview);
+    });
+    return m;
+  }
+
   function draw(points: MapPoint[], fit: boolean) {
     if (!map) return;
+    hidePreview();
     pins?.remove();
     const group = new MarkerClusterGroup<L.Marker>({
       maxClusterRadius: 60,
@@ -42,8 +92,7 @@
       iconCreateFunction: (c) => clusterIcon(c.getChildCount()),
       clusterLabel: (c) => `${c.getChildCount()} Bilder`,
     });
-    group.addLayers(points.map((p) =>
-      L.marker([p.lat, p.lon], { icon: pin, title: p.name }).on('click', () => onopen(p.id))));
+    group.addLayers(points.map(marker));
     if (fit && points.length) {
       map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lon])), { padding: [48, 48], maxZoom: 14, animate: false });
     }
@@ -117,6 +166,12 @@
     border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--text-dim); }
   .note.err { color: var(--danger); }
   .note button { margin-left: 8px; background: var(--surface-hi); border: 1px solid var(--line); border-radius: var(--radius); padding: 3px 10px; }
+  .map :global(.ph-preview) { padding: 6px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--surface);
+    color: var(--text); box-shadow: 0 6px 24px rgb(0 0 0 / 0.5); }
+  .map :global(.ph-preview::before) { display: none; }
+  .map :global(.ph-preview .frame) { position: relative; overflow: hidden; margin: 0 auto; border-radius: 3px; background: var(--surface-hi); }
+  .map :global(.ph-preview img) { position: absolute; left: 50%; top: 50%; translate: -50% -50%; object-fit: cover; }
+  .map :global(.ph-preview p) { margin: 4px auto 0; font: 12px/1.4 var(--font); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .map :global(.ph-pin svg) { display: block; fill: var(--accent-ink); stroke: var(--accent); stroke-width: 1.5; }
   .map :global(.ph-pin circle) { fill: var(--accent); stroke: none; }
   .map :global(.ph-pin:hover svg) { fill: #2a4358; }

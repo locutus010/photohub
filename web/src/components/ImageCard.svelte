@@ -9,16 +9,22 @@
   import RotateButton from './RotateButton.svelte';
   import { inOrder, isQuarter, nextRotation, type Rotation } from '../lib/rotation';
 
-  let { image, width, height, x, y, held = false, onupdate, onhold, onrelease }: {
+  let { image, width, height, x, y, held = false, selected = false, selecting = false,
+    onupdate, onhold, onrelease, onselect }: {
     image: ImageDTO; width: number; height: number; x: number; y: number;
     /** Die Kachel hat noch die Form von vor der Drehung: das Bild wird ganz eingepasst. */
     held?: boolean;
+    selected?: boolean;
+    /** Es ist schon etwas ausgewählt: ein Klick wählt aus, statt zu öffnen. */
+    selecting?: boolean;
     /** Ändert Felder des Galerie-Eintrags; Änderungen erscheinen so sofort, Fehler setzen zurück. */
     onupdate: (id: number, fields: Partial<ImageDTO>) => void;
     /** Vor dem Drehen mit der Maus: die Anordnung soll stehen bleiben. */
     onhold: (id: number, rotation: Rotation) => void;
     /** Die Maus hat die Kachel verlassen. */
     onrelease: (id: number) => void;
+    /** Auswahl umschalten; `range` = bis hierher auswählen (Umschalttaste). */
+    onselect: (id: number, range: boolean) => void;
   } = $props();
 
   // Fest gemerkt (die Kacheln sind nach ID geschlüsselt): gilt auch noch, wenn die Kachel beim
@@ -42,12 +48,16 @@
   }
   onDestroy(() => onrelease(id));
 
-  const open = () => navigate({ image: image.id });
+  function open(e: MouseEvent) {
+    if (selecting || e.shiftKey || e.ctrlKey || e.metaKey) onselect(id, e.shiftKey);
+    else navigate({ image: id });
+  }
 </script>
 
-<article class="card" style:width={width + 'px'} style:height={height + 'px'} style:left={x + 'px'} style:top={y + 'px'}
+<article class="card" class:selected class:selecting style:width={width + 'px'} style:height={height + 'px'} style:left={x + 'px'} style:top={y + 'px'}
   onpointerleave={() => onrelease(id)}>
-  <button type="button" class="thumb" onclick={open} aria-label={`${image.name} öffnen`}>
+  <button type="button" class="thumb" onclick={open}
+    aria-label={`${image.name} ${selecting ? 'auswählen' : 'öffnen'}`}>
     {#if ready}
       <span class="pic">
         <img src={thumbUrl(image.id)} alt="" loading="lazy" decoding="async"
@@ -64,6 +74,10 @@
         <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M12 2a6.5 6.5 0 0 0-6.5 6.5C5.5 13.4 12 22 12 22s6.5-8.6 6.5-13.5A6.5 6.5 0 0 0 12 2zm0 9a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" /></svg>
       </span>{/if}
     </span>
+  </button>
+  <button type="button" class="pick" aria-pressed={selected} aria-label={`${image.name} auswählen`}
+    title="Auswählen (Umschalt-Klick: Bereich)" onclick={(e) => onselect(id, e.shiftKey)}>
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M7.8 12.3l2.8 2.8 5.6-6" /></svg>
   </button>
   <div class="over">
     <h3 title={where ? `${where} / ${image.name}` : image.name}>{image.name}</h3>
@@ -100,7 +114,17 @@
   .over { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 8px 6px; opacity: 0; transition: opacity 0.12s;
     background: linear-gradient(to top, rgb(12 14 17 / 0.88), transparent); pointer-events: none; }
   .card:hover .over, .card:focus-within .over { opacity: 1; pointer-events: auto; }
-  @media (hover: none) { .over { opacity: 1; pointer-events: auto; } .place { opacity: 1; } }
+  .pick { position: absolute; right: 2px; top: 2px; padding: 4px; border: 0; background: none; line-height: 0; opacity: 0;
+    transition: opacity 0.12s; }
+  .pick svg { fill: rgb(12 14 17 / 0.6); stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .pick path { fill: none; opacity: 0; }
+  .pick:hover path { opacity: 0.6; }
+  .card:hover .pick, .card:focus-within .pick, .selecting .pick { opacity: 1; }
+  .pick[aria-pressed='true'] svg { fill: var(--accent); stroke: var(--accent-ink); }
+  .pick[aria-pressed='true'] path { opacity: 1; stroke-width: 2.2; }
+  .card.selected { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .selected .pic { opacity: 0.7; }
+  @media (hover: none) { .pick { opacity: 1; } .over { opacity: 1; pointer-events: auto; } .place { opacity: 1; } }
   h3 { margin: 0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Schmale Hochformat-Kacheln: Drehen und Favorit rutschen unter die Sterne statt aus der Kachel. */
   .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-top: 2px; }

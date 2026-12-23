@@ -133,7 +133,8 @@ export function queryFromRoute(r: RouteState): Omit<ImageQuery, 'offset' | 'limi
     dir: v.kind === 'folder' ? v.dir : undefined,
     favorite: v.kind === 'favorites',
     recent: v.kind === 'recent',
-    located: r.map, // Blättern und Diashow laufen auf der Karte nur durch Bilder mit Ort
-    q: r.q, tag: r.tag, minRating: r.minRating, sort: r.sort, order: r.order,
+    located: r.mode === 'map', // Blättern und Diashow laufen auf der Karte nur durch Bilder mit Ort
+    q: r.q, tag: r.tag, place: r.place, minRating: r.minRating,
+    sort: r.mode === 'timeline' ? 'timeline' : r.sort, order: r.order,
   };
 }

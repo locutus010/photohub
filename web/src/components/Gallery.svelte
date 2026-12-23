@@ -1,16 +1,19 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { getImage, listIds, listImages, whenWritesSettled } from '../lib/api';
+  import { changeImages, getImage, listIds, listImages, whenWritesSettled, type BatchChange, type ImageDTO } from '../lib/api';
   import { navigate, route, routeToUrl, type RouteState } from '../lib/route';
   import { justify } from '../lib/justify';
   import { visibleRange } from '../lib/virtual';
   import { createGallery, loadScroll, PAGE_SIZE, queryFromRoute, saveScroll } from '../lib/gallery';
   import { turned, type Rotation } from '../lib/rotation';
-  import { toast } from '../lib/toast';
+  import { extend, keep, NONE, selectAll, toggle, type Selection } from '../lib/selection';
+  import { showToast, toast } from '../lib/toast';
   import Toolbar from './Toolbar.svelte';
   import ImageCard from './ImageCard.svelte';
   import ViewerOverlay from './ViewerOverlay.svelte';
   import WorldMap from './WorldMap.svelte';
+  import Timeline from './Timeline.svelte';
+  import SelectionBar from './SelectionBar.svelte';
 
   // Der Schlüssel ignoriert `image`, damit das Öffnen eines Bildes die Liste nicht verwirft.
   const keyOf = (r: RouteState) => routeToUrl({ ...r, image: null });
@@ -30,36 +33,85 @@
     onclose: () => void;
   } = $props();
   let toolbar = $state<Toolbar>();
+  let timeline = $state<Timeline>();
 
   /** Der Bestand hat sich geändert (Scan beendet): geladene Einträge still neu laden. */
   export function libraryChanged() {
-    if (!$route.map) gallery.refresh();
+    if ($route.mode === 'grid') gallery.refresh();
     listVersion++;
+    toolbar?.reloadFilters();
   }
-  // Zähler für die Bildansicht: ihre ID-Liste wird nach Änderungen am Bestand neu geladen.
+  // Zähler für Bildansicht, Karte und Zeitleiste: sie laden nach Änderungen am Bestand neu.
   let listVersion = $state(0);
   const loadIds = () => listIds(queryFromRoute($route));
 
   /** Weitere Vorschauen sind fertig: wartende Karten aktualisieren. */
   export function previewsProgressed() {
     gallery.refreshPending();
+    timeline?.refreshPending();
   }
 
   /** Die Ansicht von `id` wurde geschlossen: Bewertung, Favorit und Tags übernehmen. */
   export async function imageClosed(id: number) {
     await tick(); // die Ansicht speichert beim Abbauen
     await whenWritesSettled();
-    toolbar?.reloadTags();
-    if ($route.map) return; // die Weltkarte zeigt nichts davon
+    toolbar?.reloadFilters();
+    if ($route.mode === 'map') return; // die Weltkarte zeigt nichts davon
     // In „Zuletzt angesehen“ ändert sich die Reihenfolge, sonst genügt die eine Kachel.
-    if ($route.view.kind === 'recent') {
+    if ($route.view.kind === 'recent' && $route.mode === 'grid') {
       gallery.refresh();
       return;
     }
     try {
-      gallery.patch(await getImage(id));
+      update(id, await getImage(id));
     } catch { /* Karte bleibt wie sie ist */ }
   }
+  /** Ändert Felder eines Bildes in der gezeigten Darstellung. */
+  function update(id: number, fields: Partial<ImageDTO>) {
+    gallery.update(id, fields);
+    timeline?.update(id, fields);
+  }
+
+  // --- Mehrfachauswahl ---
+  let selection = $state.raw<Selection>(NONE);
+  let changing = $state(false);
+  function select(id: number, range: boolean) {
+    selection = range ? extend(selection, id, timeline?.order() ?? $gallery.items.map((i) => i.id)) : toggle(selection, id);
+  }
+  async function pickAll() {
+    const key = currentKey;
+    try {
+      const { ids } = await loadIds();
+      if (key === currentKey) selection = selectAll(ids);
+    } catch {
+      showToast('Auswahl konnte nicht geladen werden.');
+    }
+  }
+  /** Ab so vielen Bildern wird vor einer Änderung gefragt: es gibt kein Rückgängig. */
+  const ASK_FROM = 100;
+  async function change(c: BatchChange) {
+    const key = currentKey;
+    const ids = [...selection.ids];
+    if (ids.length >= ASK_FROM && !confirm(`${ids.length.toLocaleString('de')} Bilder ändern? Das lässt sich nicht rückgängig machen.`)) return;
+    changing = true;
+    try {
+      const { changed } = await changeImages(ids, c);
+      showToast(changed === 1 ? '1 Bild geändert.' : `${changed.toLocaleString('de')} Bilder geändert.`);
+      if (key !== currentKey) return;
+      libraryChanged();
+      const { ids: left } = await loadIds();
+      if (key === currentKey) selection = keep(selection, left);
+    } catch {
+      showToast('Änderung konnte nicht gespeichert werden.');
+    } finally {
+      changing = false;
+    }
+  }
+  function onkeydown(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || selection.ids.size === 0 || $route.image !== null) return;
+    selection = NONE;
+  }
+
   let currentKey = keyOf($route);
   let root = $state<HTMLElement>();
   let sentinel = $state<HTMLElement>();
@@ -68,6 +120,7 @@
   let raf = 0;
 
   let currentLoaded = $state(false);
+  let timelineCount = $state<number | null>(null);
   let mapCount = $state<{ located: number; total: number } | null>(null);
   const g = $derived($gallery);
   // Breite des Rasters; die Kacheln werden in Zeilen gleicher Höhe angeordnet.
@@ -108,11 +161,11 @@
     restoring = true;
     currentLoaded = false;
     if (scroller) scroller.scrollTop = 0;
-    if ($route.map) return; // die Karte lädt selbst; das Raster startet beim Zurückschalten
+    if ($route.mode !== 'grid') return; // Karte und Zeitleiste laden selbst
     await gallery.loadMore();
     await tick();
     if (key !== currentKey) return; // ein neuerer Start ist zuständig
-    measure(); // nach der Karte ist das Raster neu im Dokument
+    measure(); // nach Karte oder Zeitleiste ist das Raster neu im Dokument
     currentLoaded = true;
     // So viele Seiten nachladen, bis die gespeicherte Position erreichbar ist.
     while (scroller && target > 0 && key === currentKey && scroller.scrollHeight - scroller.clientHeight < target) {
@@ -136,6 +189,7 @@
     cancelAnimationFrame(raf);
     raf = 0;
     currentKey = key;
+    selection = NONE;
     gallery.reset(queryFor($route));
     start(key, target);
   });
@@ -188,23 +242,30 @@
   });
 </script>
 
-<section bind:this={root} class:map={$route.map}>
+<svelte:window {onkeydown} />
+
+<section bind:this={root} class:map={$route.mode === 'map'} class:picking={selection.ids.size > 0}>
   <h2>{title}</h2>
-  <Toolbar bind:this={toolbar} {onslideshow} located={$route.map ? mapCount?.located : null}
-    total={$route.map ? (mapCount?.total ?? null) : currentLoaded || g.total ? g.total : null} />
+  <Toolbar bind:this={toolbar} {onslideshow} located={$route.mode === 'map' ? mapCount?.located : null}
+    total={$route.mode === 'map' ? (mapCount?.total ?? null) : $route.mode === 'timeline' ? timelineCount
+      : currentLoaded || g.total ? g.total : null} />
   {#if g.error}
     <p class="msg err" role="alert">
       {g.error} <button type="button" onclick={() => gallery.loadMore()}>Erneut versuchen</button>
     </p>
   {/if}
-  {#if $route.map}
+  {#if $route.mode === 'map'}
     <WorldMap query={queryFromRoute($route)} version={listVersion}
       onopen={(id) => navigate({ image: id })} oncount={(c) => (mapCount = c)} />
+  {:else if $route.mode === 'timeline'}
+    <Timeline bind:this={timeline} query={queryFromRoute($route)} scrollKey={keyOf($route)} version={listVersion}
+      {selection} onselect={select} oncount={(n) => (timelineCount = n)} />
   {:else}
   <div class="grid" bind:this={grid} bind:clientWidth={gridWidth} style:height={layout.height + 'px'}>
     {#each visible as b (g.items[b.index].id)}
       {@const image = g.items[b.index]}
       <ImageCard {image} width={b.width} height={b.height} x={b.x} y={b.y} held={held?.id === image.id}
+        selected={selection.ids.has(image.id)} selecting={selection.ids.size > 0} onselect={select}
         onupdate={gallery.update}
         onhold={(id, rotation) => { if (held?.id !== id) held = { id, rotation }; }}
         onrelease={(id) => { if (held?.id === id) held = null; }} />
@@ -212,15 +273,19 @@
   </div>
   {/if}
   {#if $route.image !== null}
-    <ViewerOverlay id={$route.image} items={g.items} {loadIds} {listVersion} {onclose} {onslideshow} {fromSlideshow} />
+    <ViewerOverlay id={$route.image} items={g.items} {loadIds} {listVersion} {onclose} {onslideshow} {fromSlideshow}
+      onrotated={(id, rotation) => update(id, { rotation })} />
   {/if}
-  {#if !$route.map && settled && !g.loading && !g.error && g.items.length === 0}
+  {#if $route.mode === 'grid' && settled && !g.loading && !g.error && g.items.length === 0}
     <p class="msg">Keine Bilder gefunden. Passe Suche oder Filter an.</p>
   {/if}
   {#if g.loading}<p class="msg" aria-live="polite">Lädt …</p>{/if}
   <div bind:this={sentinel} class="sentinel"></div>
 </section>
-{#if $toast}<div class="toast" role="status">{$toast}</div>{/if}
+{#if selection.ids.size > 0 && $route.image === null}
+  <SelectionBar count={selection.ids.size} busy={changing} onall={pickAll} onclear={() => (selection = NONE)} onchange={change} />
+{/if}
+{#if $toast}<div class="toast" class:raised={selection.ids.size > 0} role="status">{$toast}</div>{/if}
 
 <style>
   h2 { margin: 0 0 14px; font-size: 20px; font-weight: 400; }
@@ -230,7 +295,9 @@
   .err { color: var(--danger); }
   .err button { margin-left: 8px; background: var(--surface-hi); border: 1px solid var(--line); border-radius: var(--radius); padding: 3px 10px; }
   .sentinel { height: 1px; }
+  .picking { padding-bottom: 80px; } /* Platz für die Auswahlleiste */
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50;
     background: var(--surface-hi); border: 1px solid var(--line); border-radius: var(--radius);
     padding: 8px 16px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.4); }
+  .toast.raised { bottom: 88px; }
 </style>

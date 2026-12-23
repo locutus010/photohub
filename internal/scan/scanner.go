@@ -17,6 +17,7 @@ import (
 
 	"github.com/locutus010/photohub/internal/db"
 	"github.com/locutus010/photohub/internal/media"
+	"github.com/locutus010/photohub/internal/places"
 )
 
 // skipDirs sind Ordner von NAS und Vorschauprogrammen, die nie eingelesen werden.
@@ -112,6 +113,11 @@ func (s *Scanner) Run(ctx context.Context) (Result, error) {
 func (s *Scanner) run(ctx context.Context) (Result, error) {
 	var res Result
 	log := s.logger()
+	// Vorhandene Bilder ohne (aktuelle) Ortszuordnung zuerst: nach einem Update des Servers.
+	var loc locator
+	if err := loc.update(ctx, s.DB); err != nil {
+		return res, err
+	}
 	entries, err := os.ReadDir(s.MediaRoot)
 	if err != nil {
 		return res, fmt.Errorf("Medienordner lesen: %w", err)
@@ -230,6 +236,9 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 		if err := s.processChunk(ctx, chunk, newlyMissing, moved, &res); err != nil {
 			return res, err
 		}
+		if err := loc.update(ctx, s.DB); err != nil {
+			return res, err
+		}
 	}
 	if s.OnRemoved != nil {
 		ids := make([]int64, 0, len(newlyMissing))
@@ -246,6 +255,41 @@ func (s *Scanner) run(ctx context.Context) (Result, error) {
 	log.Info("Scan abgeschlossen", "neu", res.Added, "geändert", res.Updated, "verschoben", res.Moved,
 		"fehlend", res.Missing, "fehler", res.Errors, "übersprungen", res.SkippedRoots)
 	return res, nil
+}
+
+// locator ordnet Bildern ihren Ort zu. Die Ortsliste lädt er erst beim ersten Bild mit GPS und
+// hält sie nur für die Dauer eines Laufs.
+type locator struct {
+	index *places.Index
+	err   error
+}
+
+func (l *locator) find(lat, lon float64) places.Place {
+	if l.index == nil && l.err == nil {
+		l.index, l.err = places.Load()
+	}
+	if l.err != nil {
+		return places.Place{}
+	}
+	return l.index.Find(lat, lon)
+}
+
+func (l *locator) update(ctx context.Context, d *db.DB) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n, err := d.UpdatePlaces(places.Version, chunkSize, l.find)
+		if l.err != nil {
+			return l.err
+		}
+		if err != nil {
+			return fmt.Errorf("Datenbank: %w", err)
+		}
+		if n == 0 {
+			return nil
+		}
+	}
 }
 
 // chunkSize ist die Zahl der Dateien, die je Stapel gelesen und eingetragen werden.

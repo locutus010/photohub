@@ -32,6 +32,13 @@ type GPSDTO struct {
 	Alt *float64 `json:"alt"`
 }
 
+// PlaceDTO ist der Ort eines Bildes; City und Region sind leer, wenn nur das Land bekannt ist.
+type PlaceDTO struct {
+	City    string `json:"city"`
+	Region  string `json:"region"`
+	Country string `json:"country"`
+}
+
 // ImageDTO ist die JSON-Darstellung eines Bildes.
 type ImageDTO struct {
 	ID           int64      `json:"id"`
@@ -56,6 +63,7 @@ type ImageDTO struct {
 	Rating       int        `json:"rating"`
 	Favorite     bool       `json:"favorite"`
 	Rotation     int        `json:"rotation"` // Drehung durch den Nutzer; Width/Height gelten ohne sie
+	Place        *PlaceDTO  `json:"place"`    // null = unbekannt
 	LastViewed   *time.Time `json:"lastViewed"`
 	Tags         []string   `json:"tags"`
 	PreviewState string     `json:"previewState"`
@@ -76,12 +84,16 @@ func toDTO(v db.Image) ImageDTO {
 			gps.Alt = &alt
 		}
 	}
+	var place *PlaceDTO
+	if p := v.Place; p.Country != "" {
+		place = &PlaceDTO{City: p.City, Region: p.Region, Country: p.CountryName}
+	}
 	return ImageDTO{
 		ID: v.ID, Root: v.Root, Dir: v.Dir, Name: v.Name, Size: v.Size, MTime: v.MTime,
 		Format: in.Format, Width: in.Width, Height: in.Height, TakenRaw: in.TakenRaw,
 		Make: in.Make, Model: in.Model, Lens: in.Lens, FNumber: in.FNumber, ExposureTime: in.ExposureTime,
 		ISO: in.ISO, FocalLength: in.FocalLength, Flash: in.Flash, GPS: gps,
-		Rating: v.Rating, Favorite: v.Favorite, Rotation: v.Rotation, LastViewed: v.LastViewed, Tags: tags,
+		Rating: v.Rating, Favorite: v.Favorite, Rotation: v.Rotation, Place: place, LastViewed: v.LastViewed, Tags: tags,
 		PreviewState: v.PreviewState, ExifError: v.ExifError,
 	}
 }
@@ -155,11 +167,14 @@ func registerLibraryRoutes(protected *http.ServeMux, deps Deps) {
 	protected.HandleFunc("GET /api/images", h.list)
 	protected.HandleFunc("GET /api/images/ids", h.ids)
 	protected.HandleFunc("GET /api/images/map", h.points)
+	protected.HandleFunc("GET /api/images/timeline", h.timeline)
+	protected.HandleFunc("POST /api/images/batch", h.batch)
 	protected.HandleFunc("GET /api/images/{id}", h.get)
 	protected.HandleFunc("PATCH /api/images/{id}", h.patch)
 	protected.HandleFunc("PUT /api/images/{id}/tags", h.setTags)
 	protected.HandleFunc("POST /api/images/{id}/viewed", h.viewed)
 	protected.HandleFunc("GET /api/tags", h.tags)
+	protected.HandleFunc("GET /api/places", h.places)
 	protected.HandleFunc("GET /api/status", h.status)
 	protected.HandleFunc("POST /api/scan", h.scan)
 }
@@ -186,7 +201,11 @@ func imageID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 }
 
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	return decodeBodyMax(w, r, v, 1<<20)
+}
+
+func decodeBodyMax(w http.ResponseWriter, r *http.Request, v any, maxBytes int64) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
 		writeError(w, http.StatusBadRequest, "Ungültige Anfrage")
 		return false
@@ -207,7 +226,7 @@ func (h *libraryHandler) folders(w http.ResponseWriter, r *http.Request) {
 func parseQuery(w http.ResponseWriter, r *http.Request, paging bool) (db.Query, bool) {
 	p := r.URL.Query()
 	q := db.Query{
-		Root: p.Get("root"), Dir: p.Get("dir"), Text: p.Get("q"), Tag: p.Get("tag"),
+		Root: p.Get("root"), Dir: p.Get("dir"), Text: p.Get("q"), Tag: p.Get("tag"), Place: p.Get("place"),
 		Favorite: p.Get("favorite") == "1", Recent: p.Get("recent") == "1",
 		Located: p.Get("located") == "1",
 		Sort:    p.Get("sort"),
@@ -298,6 +317,14 @@ type pointDTO struct {
 	Lat  float64 `json:"lat"`
 	Lon  float64 `json:"lon"`
 	Name string  `json:"name"`
+	sizeDTO
+}
+
+// sizeDTO sind Maße (ohne die Drehung) und Drehung eines Bildes.
+type sizeDTO struct {
+	Width    int `json:"width"`
+	Height   int `json:"height"`
+	Rotation int `json:"rotation"`
 }
 
 func (h *libraryHandler) points(w http.ResponseWriter, r *http.Request) {
@@ -312,9 +339,68 @@ func (h *libraryHandler) points(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]pointDTO, len(ps))
 	for i, p := range ps {
-		out[i] = pointDTO(p)
+		out[i] = pointDTO{p.ID, p.Lat, p.Lon, p.Name, sizeDTO(p.Size)}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"points": out, "total": total})
+}
+
+type monthDTO struct {
+	Month string `json:"month"` // "2019-08"; leer = ohne Aufnahmedatum
+	Count int    `json:"count"`
+}
+
+// timeline liefert die Monate und alle Bilder als [ID, Breite, Höhe, Drehung] (kompakt, da ungeteilt).
+func (h *libraryHandler) timeline(w http.ResponseWriter, r *http.Request) {
+	q, ok := parseQuery(w, r, false)
+	if !ok {
+		return
+	}
+	entries, err := h.deps.DB.ListTimeline(q)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	months := []monthDTO{}
+	images := make([][4]int64, len(entries))
+	for i, e := range entries {
+		if n := len(months); n == 0 || months[n-1].Month != e.Month {
+			months = append(months, monthDTO{Month: e.Month})
+		}
+		months[len(months)-1].Count++
+		images[i] = [4]int64{e.ID, int64(e.Width), int64(e.Height), int64(e.Rotation)}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"months": months, "images": images})
+}
+
+// batch ändert viele Bilder auf einmal.
+func (h *libraryHandler) batch(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs        []int64  `json:"ids"`
+		Rating     *int     `json:"rating"`
+		Favorite   *bool    `json:"favorite"`
+		Turn       int      `json:"turn"`
+		AddTags    []string `json:"addTags"`
+		RemoveTags []string `json:"removeTags"`
+	}
+	if !decodeBodyMax(w, r, &body, 16<<20) { // Platz für über eine Million IDs
+		return
+	}
+	if body.Rating != nil && (*body.Rating < 0 || *body.Rating > 5) {
+		writeError(w, http.StatusBadRequest, "Bewertung muss zwischen 0 und 5 liegen")
+		return
+	}
+	if !db.ValidRotation(body.Turn) {
+		writeError(w, http.StatusBadRequest, "Drehung muss 0, 90, 180 oder 270 Grad sein")
+		return
+	}
+	n, err := h.deps.DB.ChangeImages(body.IDs, db.Change{
+		Rating: body.Rating, Favorite: body.Favorite, Turn: body.Turn, AddTags: body.AddTags, DropTags: body.RemoveTags,
+	})
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"changed": n})
 }
 
 func (h *libraryHandler) viewed(w http.ResponseWriter, r *http.Request) {
@@ -421,6 +507,20 @@ func (h *libraryHandler) tags(w http.ResponseWriter, r *http.Request) {
 	out := make([]map[string]any, len(tags))
 	for i, t := range tags {
 		out[i] = map[string]any{"name": t.Name, "count": t.Count}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *libraryHandler) places(w http.ResponseWriter, r *http.Request) {
+	ps, err := h.deps.DB.ListPlaces()
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	out := make([]map[string]any, len(ps))
+	for i, p := range ps {
+		out[i] = map[string]any{"key": p.Key, "code": p.Country, "country": p.CountryName,
+			"region": p.Region, "city": p.City, "count": p.Count}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

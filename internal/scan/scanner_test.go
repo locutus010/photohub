@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -464,4 +465,26 @@ func TestOnChangedCalledForChangedFile(t *testing.T) {
 	mk(t, root, "Fotos/c.jpg", media.TestImageOpts{Width: 70, Height: 40}) // neu: kein Aufruf
 	run(t, s)
 	assert.Equal(t, []int64{a.ID}, got)
+}
+
+func TestScanFindsPlaces(t *testing.T) {
+	s, root := newScanner(t)
+	p := mk(t, root, "Fotos/tempel.jpg", media.TestImageOpts{})
+	require.NoError(t, exec.Command("exiftool", "-q", "-overwrite_original", "-GPSLatitude=35.0116", "-GPSLatitudeRef=N",
+		"-GPSLongitude=135.7681", "-GPSLongitudeRef=E", p).Run())
+	// Bestand von vor dem Update: schon eingelesen, aber noch ohne Ort.
+	old := &db.Image{Root: "Leer", RelPath: "alt.jpg", Info: media.Info{HasGPS: true, Lat: 48.1372, Lon: 11.5756}}
+	require.NoError(t, s.DB.InsertImage(old))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "Leer"), 0o755))
+
+	run(t, s)
+	v, _, err := s.DB.ImageByPath("Fotos", "tempel.jpg")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Kyoto", "Kyoto", "Japan"}, []string{v.Place.City, v.Place.Region, v.Place.CountryName})
+	v, err = s.DB.GetImage(old.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "München", v.Place.City)
+	_, total, err := s.DB.ListImages(db.Query{Text: "munich"})
+	require.NoError(t, err)
+	assert.Equal(t, 1, total)
 }

@@ -383,15 +383,16 @@ func TestMapEndpoint(t *testing.T) {
 	assert.JSONEq(t, `{"points":[],"total":1}`, string(body))
 
 	v := &db.Image{Root: "R", RelPath: "g.jpg", Fingerprint: "g", MTime: time.Unix(1, 0),
-		Info: media.Info{Format: "jpeg", HasGPS: true, Lat: -33.8568, Lon: 151.2153}}
+		Info: media.Info{Format: "jpeg", Width: 40, Height: 30, HasGPS: true, Lat: -33.8568, Lon: 151.2153}}
 	require.NoError(t, e.db.InsertImage(v))
+	require.NoError(t, e.db.SetRotation(v.ID, 90))
 	_, body = e.do("GET", "/api/images/map", "")
-	assert.JSONEq(t, fmt.Sprintf(`{"points":[{"id":%d,"lat":-33.8568,"lon":151.2153,"name":"g.jpg"}],"total":2}`, v.ID), string(body))
+	assert.JSONEq(t, fmt.Sprintf(`{"points":[{"id":%d,"lat":-33.8568,"lon":151.2153,"name":"g.jpg","width":40,"height":30,"rotation":90}],"total":2}`, v.ID), string(body))
 	_, body = e.do("GET", "/api/images/map?favorite=1", "")
 	assert.JSONEq(t, `{"points":[],"total":0}`, string(body))
 	code, _ = e.do("GET", "/api/images/map?minRating=x", "")
 	assert.Equal(t, 400, code)
 	_, body = e.do("GET", "/api/images/ids?located=1", "")
-	assert.JSONEq(t, fmt.Sprintf(`{"ids":[%d],"rotations":{}}`, v.ID), string(body))
+	assert.JSONEq(t, fmt.Sprintf(`{"ids":[%d],"rotations":{"%d":90}}`, v.ID, v.ID), string(body))
 	assert.Equal(t, 401, do(e.h, "GET", "/api/images/map", "", nil).Code)
 }

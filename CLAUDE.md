@@ -41,6 +41,7 @@ internal/api        HTTP-Routen, SPA-Auslieferung
 internal/auth       Ein-Passwort-Anmeldung, Sitzungen
 internal/preview    Vorschaubild (vipsthumbnail), Warteschlange, HEIC→JPEG-Cache
 internal/scan       Ordner einlesen, mit DB abgleichen
+internal/places     Koordinaten → Stadt, Region, Land (eingebaute GeoNames-Liste)
 internal/media      exiftool (EXIF), Fingerabdruck, Testbilder
 internal/db         SQLite, Migrationen
 internal/config     PH_*-Umgebungsvariablen
@@ -64,6 +65,11 @@ web/                Svelte-Oberfläche (Vite, Vitest, Leaflet, MapLibre für den
   `width`/`height` bleiben ungedreht. Jede Ansicht, die ein Bild zeigt, muss sie anwenden.
 - **Karten sind englisch beschriftet**: Hintergrund nur über `addBaseMap` (`web/src/lib/basemap.ts`);
   `mapstyle.ts` schreibt den OpenFreeMap-Stil auf englische Namen um. Nie `name_en` verwenden.
+- **Ortsnamen** berechnet `internal/places` ohne Internet; Koordinaten gehen dafür an keinen Dienst.
+  Wer Ortsliste oder Zuordnung ändert, erhöht `places.Version`, dann ordnet der nächste Scan alle
+  Bilder neu zu. Liste neu erzeugen: siehe Kopf von `internal/places/gen/main.go`. Der Suchindex
+  `image_fts` enthält Name, Pfad, Tags und Ort; Änderungen daran immer mit `reindex`.
+- **Sammeländerungen** nur über `POST /api/images/batch` (`db.ChangeImages`, eine Transaktion).
 - Oberflächentexte, Logs und Fehlermeldungen deutsch, Code-Bezeichner englisch.
 
 ## Commits

@@ -11,13 +11,17 @@ import (
 type Query struct {
 	Root, Dir        string // beide leer = alle Ordner; Dir "" mit Root gesetzt = Wurzelebene. Nicht rekursiv.
 	Text, Tag        string
+	Place            string // Länderkürzel oder Schlüssel aus ListPlaces
 	MinRating        int
 	Favorite, Recent bool
 	Located          bool   // nur Bilder mit Aufnahmeort
-	Sort             string // "name" | "taken" | "date" | "rating" | "viewed"
+	Sort             string // "name" | "taken" | "date" | "rating" | "viewed" | "timeline"
 	Desc             bool
 	Offset, Limit    int // Limit <= 0 = ohne Begrenzung
 }
+
+// placeKey ist der Schlüssel eines Ortes: "JP/Kyoto/Kyoto". Die Ortsliste enthält keine Schrägstriche.
+const placeKey = "country || '/' || region || '/' || city"
 
 var sortColumns = map[string]string{
 	"name":   "name COLLATE NOCASE",
@@ -52,6 +56,10 @@ func (q Query) where() (string, []any) {
 			WHERE it.image_id = images.id AND t.name = ?)`)
 		args = append(args, q.Tag)
 	}
+	if q.Place != "" {
+		where = append(where, "country <> '' AND (country = ? OR "+placeKey+" = ?)")
+		args = append(args, q.Place, q.Place)
+	}
 	if q.MinRating > 0 {
 		where = append(where, "rating >= ?")
 		args = append(args, q.MinRating)
@@ -78,6 +86,9 @@ func (q Query) orderBy() string {
 	dir := "ASC"
 	if q.Desc {
 		dir = "DESC"
+	}
+	if q.Sort == "timeline" { // nach Aufnahmezeit; Bilder ohne sie stehen immer am Ende
+		col = "taken IS NULL, taken_sort"
 	}
 	return col + " " + dir + ", name COLLATE NOCASE ASC, id ASC"
 }
@@ -153,11 +164,44 @@ func (d *DB) ListIDs(q Query) ([]int64, map[int64]int, error) {
 	return ids, rotations, rows.Err()
 }
 
+// Size sind die Maße eines Bildes (ohne die Drehung) und die Drehung durch den Nutzer.
+type Size struct{ Width, Height, Rotation int }
+
+// TimelineEntry ist ein Bild der Zeitleiste. Month ist "2019-08" oder "" ohne Aufnahmedatum.
+type TimelineEntry struct {
+	ID    int64
+	Month string
+	Size
+}
+
+// ListTimeline liefert alle Treffer nach Aufnahmezeit, ohne Offset und Limit; die Reihenfolge
+// entspricht ListImages mit Sort "timeline".
+func (d *DB) ListTimeline(q Query) ([]TimelineEntry, error) {
+	q.Sort = "timeline"
+	cond, args := q.where()
+	rows, err := d.sql.Query(`SELECT id, COALESCE(strftime('%Y-%m', taken, 'unixepoch'), ''), width, height, rotation
+		FROM images WHERE `+cond+" ORDER BY "+q.orderBy(), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TimelineEntry
+	for rows.Next() {
+		var e TimelineEntry
+		if err := rows.Scan(&e.ID, &e.Month, &e.Width, &e.Height, &e.Rotation); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 // Point ist der Aufnahmeort eines Bildes für die Weltkarte.
 type Point struct {
 	ID       int64
 	Lat, Lon float64
 	Name     string
+	Size
 }
 
 // ListPoints liefert die Aufnahmeorte aller Treffer in der Reihenfolge von ListImages, ohne
@@ -171,7 +215,7 @@ func (d *DB) ListPoints(q Query) ([]Point, int, error) {
 	}
 	q.Located = true
 	cond, args = q.where()
-	rows, err := d.sql.Query("SELECT id, lat, lon, name FROM images WHERE "+cond+" ORDER BY "+q.orderBy(), args...)
+	rows, err := d.sql.Query("SELECT id, lat, lon, name, width, height, rotation FROM images WHERE "+cond+" ORDER BY "+q.orderBy(), args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -179,7 +223,7 @@ func (d *DB) ListPoints(q Query) ([]Point, int, error) {
 	var out []Point
 	for rows.Next() {
 		var p Point
-		if err := rows.Scan(&p.ID, &p.Lat, &p.Lon, &p.Name); err != nil {
+		if err := rows.Scan(&p.ID, &p.Lat, &p.Lon, &p.Name, &p.Width, &p.Height, &p.Rotation); err != nil {
 			return nil, 0, err
 		}
 		out = append(out, p)

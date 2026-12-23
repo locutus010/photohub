@@ -79,11 +79,30 @@ In der Übersicht erscheint beim Darüberfahren neben dem Favoritensymbol ein Dr
 dreht um 90° nach rechts. Photohub merkt sich die Drehung in seiner Datenbank und zeigt das Bild
 überall so an. Die Bilddatei bleibt unverändert, andere Programme sehen die Drehung also nicht.
 
+## Zeitleiste
+
+`Zeitleiste` gliedert jede Ansicht nach Aufnahmemonat, neueste zuerst. Die Leiste am rechten Rand
+springt per Klick, Ziehen oder Pfeiltasten zu einem Monat. Bilder ohne Aufnahmedatum stehen am Ende.
+
+## Mehrere Bilder ändern
+
+Der Kreis oben rechts in der Kachel wählt ein Bild aus, Umschalt-Klick den Bereich bis dorthin. Die
+Leiste unten bewertet, setzt Favoriten, dreht und vergibt oder entfernt Tags für alle ausgewählten
+Bilder. „Alle auswählen“ meint alle Treffer der Ansicht. Rückgängig machen lässt sich das nicht; ab
+100 Bildern fragt Photohub deshalb nach.
+
+## Orte
+
+Aus den GPS-Daten ermittelt Photohub Stadt, Region und Land, ohne Internet und ohne die Koordinaten
+weiterzugeben. Die Suche findet deutsche und englische Namen („München“, „Munich“, „Japan“), der
+Filter „Alle Orte“ listet Länder und Städte. Maßgeblich ist der nächste Ort; nahe einer Grenze kann
+das Nachbarland herauskommen. Die Ortsliste stammt von [GeoNames](https://www.geonames.org)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), gekürzt und umgeformt.
+
 ## Karte
 
-„Alle“, „Favoriten“ und „Zuletzt angesehen“ lassen sich mit `Raster | Karte` auf eine Weltkarte
-umschalten. Nahe Bilder stehen dort als Gruppe mit Anzahl; beim Hineinzoomen teilt sie sich in
-einzelne Pins, ein Klick darauf öffnet das Bild. Bilder ohne GPS-Daten fehlen auf der Karte.
+„Alle“, „Favoriten“ und „Zuletzt angesehen“ lassen sich mit `Karte` auf eine Weltkarte umschalten. Nahe Bilder stehen dort als Gruppe mit Anzahl; beim Hineinzoomen teilt sie sich in
+einzelne Pins. Darüberfahren zeigt eine Vorschau, ein Klick öffnet das Bild. Bilder ohne GPS-Daten fehlen auf der Karte.
 
 Die Karte in der Bildansicht zeigt den Aufnahmeort des einzelnen Bildes. Beide Karten brauchen
 **Internet im Browser**: Den Kartenhintergrund lädt der Browser direkt von openfreemap.org

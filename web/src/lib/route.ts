@@ -6,16 +6,21 @@ export type View =
   | { kind: 'all' }
   | { kind: 'favorites' }
   | { kind: 'recent' };
+/** Darstellung der Treffer; Ordner haben keine Karte. */
+export type Mode = 'grid' | 'timeline' | 'map';
 export type RouteState = {
-  view: View; q: string; tag: string; minRating: number; sort: Sort; order: 'asc' | 'desc'; image: number | null;
-  /** Weltkarte statt Raster; Ordner haben keine. */
-  map: boolean;
+  view: View; q: string; tag: string;
+  /** Länderkürzel oder Ortsschlüssel vom Server; leer = alle Orte. */
+  place: string;
+  minRating: number; sort: Sort; order: 'asc' | 'desc'; image: number | null;
+  mode: Mode;
 };
 
 const SORTS: Sort[] = ['name', 'taken', 'date', 'rating', 'viewed'];
 
-/** Standardsortierung einer Ansicht: „Zuletzt angesehen“ zeigt das neueste zuerst. */
-export function defaultSort(view: View): { sort: Sort; order: 'asc' | 'desc' } {
+/** Standardsortierung einer Ansicht: „Zuletzt angesehen“ und die Zeitleiste zeigen das neueste zuerst. */
+export function defaultSort(view: View, mode: Mode = 'grid'): { sort: Sort; order: 'asc' | 'desc' } {
+  if (mode === 'timeline') return { sort: 'taken', order: 'desc' };
   return view.kind === 'recent' ? { sort: 'viewed', order: 'desc' } : { sort: 'name', order: 'asc' };
 }
 
@@ -23,7 +28,16 @@ export function defaultSort(view: View): { sort: Sort; order: 'asc' | 'desc' } {
  * „Zuletzt angesehen“ gilt wieder die Standardsortierung der Zielansicht. */
 export function viewChange(current: RouteState, view: View): Partial<RouteState> {
   const patch: Partial<RouteState> = { view, q: '', image: null };
-  if ((current.view.kind === 'recent') !== (view.kind === 'recent')) Object.assign(patch, defaultSort(view));
+  if (current.mode !== 'timeline' && (current.view.kind === 'recent') !== (view.kind === 'recent')) {
+    Object.assign(patch, defaultSort(view));
+  }
+  return patch;
+}
+
+/** Zustandsänderung für eine andere Darstellung. Die Zeitleiste hat ihre eigene Sortierung. */
+export function modeChange(current: RouteState, mode: Mode): Partial<RouteState> {
+  const patch: Partial<RouteState> = { mode, image: null };
+  if ((current.mode === 'timeline') !== (mode === 'timeline')) Object.assign(patch, defaultSort(current.view, mode));
   return patch;
 }
 
@@ -42,18 +56,21 @@ export function parseRoute(url: URL): RouteState {
   }
   const sort = p.get('sort') as Sort;
   const order = p.get('order');
-  const def = defaultSort(view);
+  const mode: Mode = p.get('timeline') === '1' ? 'timeline'
+    : view.kind !== 'folder' && p.get('map') === '1' ? 'map' : 'grid';
+  const def = defaultSort(view, mode);
   const rating = Number(p.get('minRating'));
   const image = Number(p.get('image'));
   return {
     view,
     q: p.get('q') ?? '',
     tag: p.get('tag') ?? '',
+    place: p.get('place') ?? '',
     minRating: Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : 0,
-    sort: SORTS.includes(sort) ? sort : def.sort,
+    sort: mode !== 'timeline' && SORTS.includes(sort) ? sort : def.sort,
     order: order === 'desc' || order === 'asc' ? order : def.order,
     image: p.get('image') !== null && Number.isInteger(image) && image > 0 ? image : null,
-    map: view.kind !== 'folder' && p.get('map') === '1',
+    mode,
   };
 }
 
@@ -69,11 +86,13 @@ export function routeToUrl(s: RouteState): string {
   const p = new URLSearchParams();
   if (s.q) p.set('q', s.q);
   if (s.tag) p.set('tag', s.tag);
+  if (s.place) p.set('place', s.place);
   if (s.minRating) p.set('minRating', String(s.minRating));
-  const def = defaultSort(v);
-  if (s.sort !== def.sort) p.set('sort', s.sort);
+  const def = defaultSort(v, s.mode);
+  if (s.mode !== 'timeline' && s.sort !== def.sort) p.set('sort', s.sort);
   if (s.order !== def.order) p.set('order', s.order);
-  if (s.map && v.kind !== 'folder') p.set('map', '1');
+  if (s.mode === 'timeline') p.set('timeline', '1');
+  if (s.mode === 'map' && v.kind !== 'folder') p.set('map', '1');
   if (s.image !== null) p.set('image', String(s.image));
   const qs = p.toString();
   return qs ? `${path}?${qs}` : path;

@@ -10,11 +10,23 @@ export type ImageDTO = {
   rotation: Rotation;
   takenRaw: string; make: string; model: string; lens: string;
   fNumber: number; exposureTime: number; iso: number; focalLength: number;
-  flash: boolean | null; gps: GPS | null;
+  flash: boolean | null; gps: GPS | null; place: Place | null;
   rating: number; favorite: boolean; lastViewed: string | null;
   tags: string[]; previewState: string; exifError: string;
 };
-export type MapPoint = { id: number; lat: number; lon: number; name: string };
+/** Ort eines Bildes; Stadt und Region sind leer, wenn nur das Land bekannt ist. */
+export type Place = { city: string; region: string; country: string };
+export type PlaceCount = Place & { key: string; code: string; count: number };
+export type Size = { width: number; height: number; rotation: Rotation };
+export type MapPoint = Size & { id: number; lat: number; lon: number; name: string };
+export type TimelineImage = Size & { id: number };
+/** Monat "2019-08" oder "" (ohne Aufnahmedatum) mit der Zahl seiner Bilder. */
+export type Month = { month: string; count: number };
+export type Timeline = { months: Month[]; images: TimelineImage[] };
+/** Änderung an vielen Bildern; `turn` dreht jedes Bild um diesen Winkel weiter. */
+export type BatchChange = {
+  rating?: number; favorite?: boolean; turn?: Rotation; addTags?: string[]; removeTags?: string[];
+};
 export type FolderNode = { name: string; root: string; dir: string; count: number; children: FolderNode[] };
 export type AuthState = { authenticated: boolean; setupRequired: boolean };
 export type ImageList = { items: ImageDTO[]; total: number };
@@ -27,8 +39,8 @@ export type Status = {
   previews: { pending: number; done: number; failed: number };
 };
 export type ImageQuery = {
-  root?: string; dir?: string; q?: string; tag?: string; minRating?: number;
-  favorite?: boolean; recent?: boolean; located?: boolean; sort?: Sort; order?: 'asc' | 'desc'; offset?: number; limit?: number;
+  root?: string; dir?: string; q?: string; tag?: string; place?: string; minRating?: number;
+  favorite?: boolean; recent?: boolean; located?: boolean; sort?: Sort | 'timeline'; order?: 'asc' | 'desc'; offset?: number; limit?: number;
 };
 
 export class ApiError extends Error {
@@ -96,6 +108,7 @@ function queryString(q: Omit<ImageQuery, 'offset' | 'limit'> & { offset?: number
   if (q.dir) p.set('dir', q.dir);
   if (q.q) p.set('q', q.q);
   if (q.tag) p.set('tag', q.tag);
+  if (q.place) p.set('place', q.place);
   if (q.minRating) p.set('minRating', String(q.minRating));
   if (q.favorite) p.set('favorite', '1');
   if (q.recent) p.set('recent', '1');
@@ -115,12 +128,21 @@ export const listIds = (q: Omit<ImageQuery, 'offset' | 'limit'> = {}) =>
 /** Aufnahmeorte aller Treffer; `total` zählt auch die Bilder ohne Ort. */
 export const listPoints = (q: Omit<ImageQuery, 'offset' | 'limit'> = {}) =>
   request<{ points: MapPoint[]; total: number }>('GET', '/api/images/map' + queryString(q));
+/** Alle Treffer nach Aufnahmezeit mit Maßen und Drehung, dazu die Monate in derselben Reihenfolge. */
+export async function getTimeline(q: Omit<ImageQuery, 'offset' | 'limit'> = {}): Promise<Timeline> {
+  const r = await request<{ months: Month[]; images: [number, number, number, Rotation][] }>(
+    'GET', '/api/images/timeline' + queryString(q));
+  return { months: r.months, images: r.images.map(([id, width, height, rotation]) => ({ id, width, height, rotation })) };
+}
+export const changeImages = (ids: number[], change: BatchChange) =>
+  request<{ changed: number }>('POST', '/api/images/batch', { ids, ...change });
 export const getImage = (id: number) => request<ImageDTO>('GET', `/api/images/${id}`);
 export const patchImage = (id: number, patch: { rating?: number; favorite?: boolean; rotation?: Rotation }) =>
   request<ImageDTO>('PATCH', `/api/images/${id}`, patch);
 export const putTags = (id: number, tags: string[]) => request<ImageDTO>('PUT', `/api/images/${id}/tags`, { tags });
 export const markViewed = (id: number) => request<void>('POST', `/api/images/${id}/viewed`);
 export const getTags = () => request<TagCount[]>('GET', '/api/tags');
+export const getPlaces = () => request<PlaceCount[]>('GET', '/api/places');
 export const getStatus = () => request<Status>('GET', '/api/status');
 export const triggerScan = () => request<void>('POST', '/api/scan');
 export const thumbUrl = (id: number) => `/api/images/${id}/thumb`;

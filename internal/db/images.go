@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/locutus010/photohub/internal/media"
+	"github.com/locutus010/photohub/internal/places"
 )
 
 // Image ist ein Eintrag der Bibliothek samt Nutzerdaten.
@@ -24,7 +25,8 @@ type Image struct {
 	PreviewError  string
 	Rating        int
 	Favorite      bool
-	Rotation      int // Drehung durch den Nutzer: 0, 90, 180 oder 270 Grad im Uhrzeigersinn
+	Rotation      int          // Drehung durch den Nutzer: 0, 90, 180 oder 270 Grad im Uhrzeigersinn
+	Place         places.Place // ohne Names; leer = unbekannt
 	LastViewed    *time.Time
 	Tags          []string
 }
@@ -34,7 +36,7 @@ const imageColumns = `id, root, rel_path, dir, name, size, mtime, fingerprint,
 	make, model, lens, f_number, exposure_time, iso, focal_length, flash,
 	has_gps, lat, lon, alt,
 	exif_error, missing, preview_state, preview_error,
-	rating, favorite, rotation, last_viewed`
+	rating, favorite, rotation, country, country_name, region, city, last_viewed`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -50,7 +52,8 @@ func scanImage(r rowScanner) (Image, error) {
 		&v.Info.ISO, &v.Info.FocalLength, &flash,
 		&v.Info.HasGPS, &v.Info.Lat, &v.Info.Lon, &alt,
 		&v.ExifError, &v.Missing, &v.PreviewState, &v.PreviewError,
-		&v.Rating, &v.Favorite, &v.Rotation, &lastViewed)
+		&v.Rating, &v.Favorite, &v.Rotation,
+		&v.Place.Country, &v.Place.CountryName, &v.Place.Region, &v.Place.City, &lastViewed)
 	if err != nil {
 		return Image{}, err
 	}
@@ -201,7 +204,7 @@ func (d *DB) UpdateFile(id int64, size int64, mtime time.Time, fp string, info m
 		format = ?, width = ?, height = ?, orientation = ?, taken_raw = ?, taken = ?, taken_sort = ?,
 		make = ?, model = ?, lens = ?, f_number = ?, exposure_time = ?, iso = ?, focal_length = ?, flash = ?,
 		has_gps = ?, lat = ?, lon = ?, alt = ?,
-		exif_error = ?, preview_state = ?, preview_error = ?
+		exif_error = ?, preview_state = ?, preview_error = ?, place_version = 0
 		WHERE id = ?`,
 		size, mtime.UnixNano(), fp,
 		info.Format, info.Width, info.Height, info.Orientation, info.TakenRaw, taken, takenSort,

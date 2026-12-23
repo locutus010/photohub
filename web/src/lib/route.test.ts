@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
-import { parseRoute, routeToUrl, viewChange, type RouteState } from './route';
+import { modeChange, parseRoute, routeToUrl, viewChange, type RouteState } from './route';
 
 test('roundtrip folder route', () => {
   const s: RouteState = {
     view: { kind: 'folder', root: 'Filme', dir: 'Urlaub 2024/ä#1' },
-    q: 'strand & meer?', tag: 'nacht', minRating: 3, sort: 'taken', order: 'desc', image: 12, map: false,
+    q: 'strand & meer?', tag: 'nacht', place: 'JP/Kyoto/Kyoto', minRating: 3, sort: 'taken', order: 'desc', image: 12, mode: 'grid',
   };
   const url = routeToUrl(s);
   expect(url.startsWith('/folder/Filme/Urlaub%202024/')).toBe(true);
@@ -12,7 +12,7 @@ test('roundtrip folder route', () => {
 });
 
 test('roundtrip root folder without subdir', () => {
-  const s: RouteState = { view: { kind: 'folder', root: 'Filme', dir: '' }, q: '', tag: '', minRating: 0, sort: 'name', order: 'asc', image: null, map: false };
+  const s: RouteState = { view: { kind: 'folder', root: 'Filme', dir: '' }, q: '', tag: '', place: '', minRating: 0, sort: 'name', order: 'asc', image: null, mode: 'grid' };
   expect(routeToUrl(s)).toBe('/folder/Filme');
   expect(parseRoute(new URL('http://x/folder/Filme'))).toEqual(s);
 });
@@ -25,7 +25,7 @@ test('search without folder is all view', () => {
 
 test('defaults', () => {
   expect(parseRoute(new URL('http://x/'))).toEqual({
-    view: { kind: 'all' }, q: '', tag: '', sort: 'name', order: 'asc', minRating: 0, image: null, map: false,
+    view: { kind: 'all' }, q: '', tag: '', place: '', sort: 'name', order: 'asc', minRating: 0, image: null, mode: 'grid',
   });
 });
 
@@ -74,15 +74,33 @@ test('new sort values parse, old ones fall back', () => {
 test('map has its own address in all, favorites and recent', () => {
   for (const url of ['/?map=1', '/favorites?map=1', '/recent?map=1&image=5', '/?q=meer&map=1']) {
     const r = parseRoute(new URL(url, 'http://x'));
-    expect(r.map).toBe(true);
+    expect(r.mode).toBe('map');
     expect(routeToUrl(r)).toBe(url);
   }
-  expect(parseRoute(new URL('http://x/?map=x')).map).toBe(false);
+  expect(parseRoute(new URL('http://x/?map=x')).mode).toBe('grid');
 });
 
 test('map stays between the three views and ends in a folder', () => {
   const r = parseRoute(new URL('http://x/?map=1'));
   expect(routeToUrl({ ...r, ...viewChange(r, { kind: 'favorites' }) })).toBe('/favorites?map=1');
   expect(routeToUrl({ ...r, ...viewChange(r, { kind: 'folder', root: 'A', dir: '' }) })).toBe('/folder/A');
-  expect(parseRoute(new URL('http://x/folder/A?map=1')).map).toBe(false);
+  expect(parseRoute(new URL('http://x/folder/A?map=1')).mode).toBe('grid');
+});
+
+test('timeline has its own address and sorting, also in folders', () => {
+  for (const url of ['/?timeline=1', '/folder/A?timeline=1', '/recent?timeline=1', '/?place=JP&order=asc&timeline=1']) {
+    const r = parseRoute(new URL(url, 'http://x'));
+    expect(r).toMatchObject({ mode: 'timeline', sort: 'taken' });
+    expect(routeToUrl(r)).toBe(url);
+  }
+  expect(parseRoute(new URL('http://x/?timeline=1&sort=name'))).toMatchObject({ sort: 'taken', order: 'desc' });
+});
+
+test('modeChange swaps the sorting only when the timeline is involved', () => {
+  const grid = parseRoute(new URL('http://x/?sort=rating&order=desc'));
+  expect(modeChange(grid, 'map')).toEqual({ mode: 'map', image: null });
+  expect(modeChange(grid, 'timeline')).toEqual({ mode: 'timeline', image: null, sort: 'taken', order: 'desc' });
+  const recent = parseRoute(new URL('http://x/recent?timeline=1'));
+  expect(routeToUrl({ ...recent, ...modeChange(recent, 'grid') })).toBe('/recent');
+  expect(routeToUrl({ ...recent, ...viewChange(recent, { kind: 'folder', root: 'A', dir: '' }) })).toBe('/folder/A?timeline=1');
 });

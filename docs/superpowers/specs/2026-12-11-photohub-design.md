@@ -55,8 +55,9 @@ Das gilt auch für HEIC-Bilder vom iPhone.
 - Videos in den Bildordnern (z. B. Handy-Clips, Live-Photo-Videoteil) werden übergangen; dafür
   gibt es Videohub.
 - Mehrere Benutzer, Zugriff von außerhalb des Heimnetzes, TLS.
-- Gesichtserkennung, Objekterkennung, Alben, Zeitleiste, Weltkarte aller Bilder, Teilen,
+- Gesichtserkennung, Objekterkennung, Alben, Zeitleiste, Teilen,
   Hochladen, Bildbearbeitung, Schreiben von Metadaten in die Dateien.
+  (Drehen und Weltkarte kamen später dazu: `2026-12-23-drehen-weltkarte-design.md`.)
 - Verwalten der Dateien selbst: Photohub benennt nicht um, verschiebt nicht, löscht nicht.
 - Offline-Karten. Die Karte braucht Internet im Browser.
 - Mobile Apps.

@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { fileUrl } from '../lib/api';
+  import { isQuarter, type IdList } from '../lib/rotation';
   import { INTERVALS, createSlideshow, loadPrefs, order, savePrefs, type Slideshow } from '../lib/slideshow';
 
-  let { ids, startId, onend }: {
+  let { ids, rotations, startId, onend }: {
     ids: number[];
+    rotations: IdList['rotations'];
     startId: number | null;
     /** Die Diashow ist beendet; Übergabe der zuletzt gezeigten ID. */
     onend: (lastId: number | null) => void;
@@ -126,7 +128,9 @@
   tabindex="0" onmousemove={wakeBar} onpointerdown={wakeBar}>
   {#each slots as id, i (i)}
     {#if id !== null}
-      <img src={fileUrl(id)} alt="" draggable="false" class:on={front === i} />
+      {@const rotation = rotations[id] ?? 0}
+      <img src={fileUrl(id)} alt="" draggable="false" class:on={front === i}
+        class:quarter={isQuarter(rotation)} style:rotate={`${rotation}deg`} />
     {/if}
   {/each}
   <div class="bar" role="toolbar" aria-label="Diashow-Steuerung">
@@ -147,12 +151,13 @@
 </div>
 
 <style>
-  .show { position: fixed; inset: 0; z-index: 60; background: #000; cursor: default; }
+  .show { position: fixed; inset: 0; z-index: 60; background: #000; cursor: default; container-type: size; }
   .show:focus { outline: none; }
   .show.idle { cursor: none; }
-  img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0;
+  img { position: absolute; left: 50%; top: 50%; width: 100%; height: 100%; translate: -50% -50%; object-fit: contain; opacity: 0;
     transition: opacity 600ms ease; user-select: none; -webkit-user-drag: none; }
   img.on { opacity: 1; }
+  img.quarter { width: 100cqh; height: 100cqw; }
   .bar { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center;
     gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius);
     background: var(--surface); color: var(--text-dim); font-size: 13px; transition: opacity 0.3s; }

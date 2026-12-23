@@ -13,6 +13,7 @@ type Query struct {
 	Text, Tag        string
 	MinRating        int
 	Favorite, Recent bool
+	Located          bool   // nur Bilder mit Aufnahmeort
 	Sort             string // "name" | "taken" | "date" | "rating" | "viewed"
 	Desc             bool
 	Offset, Limit    int // Limit <= 0 = ohne Begrenzung
@@ -60,6 +61,9 @@ func (q Query) where() (string, []any) {
 	}
 	if q.Recent {
 		where = append(where, "last_viewed IS NOT NULL")
+	}
+	if q.Located {
+		where = append(where, "has_gps = 1")
 	}
 	return strings.Join(where, " AND "), args
 }
@@ -125,23 +129,62 @@ func (d *DB) ListImages(q Query) ([]Image, int, error) {
 }
 
 // ListIDs liefert die IDs aller Treffer in derselben Reihenfolge wie ListImages,
-// ohne Offset und Limit.
-func (d *DB) ListIDs(q Query) ([]int64, error) {
+// ohne Offset und Limit, dazu die Drehung der gedrehten Bilder (ungedrehte fehlen darin).
+func (d *DB) ListIDs(q Query) ([]int64, map[int64]int, error) {
 	cond, args := q.where()
-	rows, err := d.sql.Query("SELECT id FROM images WHERE "+cond+" ORDER BY "+q.orderBy(), args...)
+	rows, err := d.sql.Query("SELECT id, rotation FROM images WHERE "+cond+" ORDER BY "+q.orderBy(), args...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	var ids []int64
+	rotations := map[int64]int{}
 	for rows.Next() {
 		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
+		var rotation int
+		if err := rows.Scan(&id, &rotation); err != nil {
+			return nil, nil, err
 		}
 		ids = append(ids, id)
+		if rotation != 0 {
+			rotations[id] = rotation
+		}
 	}
-	return ids, rows.Err()
+	return ids, rotations, rows.Err()
+}
+
+// Point ist der Aufnahmeort eines Bildes für die Weltkarte.
+type Point struct {
+	ID       int64
+	Lat, Lon float64
+	Name     string
+}
+
+// ListPoints liefert die Aufnahmeorte aller Treffer in der Reihenfolge von ListImages, ohne
+// Offset und Limit, und die Zahl aller Treffer einschließlich der Bilder ohne Ort.
+func (d *DB) ListPoints(q Query) ([]Point, int, error) {
+	q.Located = false
+	cond, args := q.where()
+	var total int
+	if err := d.sql.QueryRow("SELECT COUNT(*) FROM images WHERE "+cond, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	q.Located = true
+	cond, args = q.where()
+	rows, err := d.sql.Query("SELECT id, lat, lon, name FROM images WHERE "+cond+" ORDER BY "+q.orderBy(), args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []Point
+	for rows.Next() {
+		var p Point
+		if err := rows.Scan(&p.ID, &p.Lat, &p.Lon, &p.Name); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, p)
+	}
+	return out, total, rows.Err()
 }
 
 // GetImage liefert ein Bild samt Tags oder ErrNotFound.
@@ -168,6 +211,20 @@ func (d *DB) SetRating(id int64, rating int) error {
 // SetFavorite setzt oder löscht die Favoritenmarke.
 func (d *DB) SetFavorite(id int64, fav bool) error {
 	res, err := d.sql.Exec("UPDATE images SET favorite = ? WHERE id = ?", fav, id)
+	return affected(res, err)
+}
+
+// ValidRotation meldet, ob deg eine erlaubte Drehung ist.
+func ValidRotation(deg int) bool {
+	return deg == 0 || deg == 90 || deg == 180 || deg == 270
+}
+
+// SetRotation merkt sich die Drehung in Grad im Uhrzeigersinn. Die Bilddatei bleibt unverändert.
+func (d *DB) SetRotation(id int64, deg int) error {
+	if !ValidRotation(deg) {
+		return fmt.Errorf("Drehung %d ist nicht 0, 90, 180 oder 270", deg)
+	}
+	res, err := d.sql.Exec("UPDATE images SET rotation = ? WHERE id = ?", deg, id)
 	return affected(res, err)
 }
 

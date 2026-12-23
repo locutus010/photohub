@@ -4,6 +4,7 @@
   import { neighborId, positionOf } from '../lib/navigation';
   import { navigate } from '../lib/route';
   import { optimisticField } from '../lib/optimistic';
+  import { isQuarter, knownRotation, turned, type IdList, type Rotation } from '../lib/rotation';
   import { showToast } from '../lib/toast';
   import { fitState, pan, toggleZoom, wheel, type ZoomState } from '../lib/zoom';
   import Stars from './Stars.svelte';
@@ -15,9 +16,9 @@
   let { id, items, loadIds, listVersion = 0, onclose, onslideshow, fromSlideshow = false }: {
     id: number;
     /** Geladene Galerie-Einträge; nur Ersatz, falls die ID-Liste nicht geladen werden kann. */
-    items: { id: number }[];
-    /** Alle IDs der aktuellen Ansicht in Anzeigereihenfolge. */
-    loadIds: () => Promise<number[]>;
+    items: { id: number; rotation: Rotation }[];
+    /** Alle IDs der aktuellen Ansicht in Anzeigereihenfolge samt Drehungen. */
+    loadIds: () => Promise<IdList>;
     /** Wird erhöht, wenn sich der Bestand geändert hat: die ID-Liste wird neu geladen. */
     listVersion?: number;
     onclose: () => void;
@@ -29,6 +30,7 @@
 
   let image = $state<ImageDTO | null>(null);
   let imgError = $state(false);
+  let dataFailed = $state(false);
   // Seitenleiste mit Bewertung, Tags und Details; der Zustand bleibt über Bilder hinweg erhalten.
   const PANEL_KEY = 'ph.viewerPanel';
   let panelOpen = $state(localStorage.getItem(PANEL_KEY) === '1');
@@ -61,6 +63,7 @@
     const seq = ++loadSeq;
     // image bleibt stehen, bis die neuen Daten da sind (die Karte bleibt so gemountet).
     imgError = false;
+    dataFailed = false;
     zoom = fitState();
     if (viewedId !== cur) {
       viewedId = cur;
@@ -74,22 +77,30 @@
       tags = v.tags ?? [];
     }).catch(() => {
       // Bild bleibt sichtbar; die Seitenleiste zeigt nicht die Daten des vorigen Bildes.
-      if (!destroyed && seq === loadSeq) image = null;
+      if (destroyed || seq !== loadSeq) return;
+      image = null;
+      dataFailed = true;
     });
   });
 
   // Geblättert wird in der ID-Liste der Ansicht, nicht in den geladenen Galerie-Einträgen:
   // ein Bild tief in der Liste braucht so kein Nachladen der Galerie. Ein Bild, das nicht in
   // der Liste steht (alte Adresse, herausgefiltert), wird gezeigt; Blättern endet dann dort.
-  let ids = $state.raw<number[] | null>(null);
-  let idsPromise: Promise<number[]> = Promise.resolve([]);
+  let list = $state.raw<IdList | null>(null);
+  const ids = $derived(list?.ids ?? null);
+  let listPromise: Promise<IdList> = Promise.resolve({ ids: [], rotations: {} });
   $effect(() => {
     void listVersion;
     // untrack: loadIds liest die Route, die sich mit jedem Bild ändert.
-    const p = untrack(() => loadIds()).catch(() => untrack(() => items.map((it) => it.id)));
-    idsPromise = p;
-    p.then((v) => { if (idsPromise === p && !destroyed) ids = v; });
+    const p = untrack(() => loadIds()).catch(() => untrack(() => ({
+      ids: items.map((it) => it.id),
+      rotations: Object.fromEntries(items.map((it) => [it.id, it.rotation])),
+    })));
+    listPromise = p;
+    p.then((v) => { if (listPromise === p && !destroyed) list = v; });
   });
+  // Solange die Drehung unbekannt ist, bleibt das Bild verborgen, statt kurz falsch herum zu stehen.
+  const rotation = $derived(knownRotation({ id, image, items, list, failed: dataFailed }));
   const pos = $derived(ids ? positionOf(ids, id) : null);
   const hasPrev = $derived(!!pos && pos.index > 0);
   const hasNext = $derived(!!pos && pos.index < pos.total - 1);
@@ -114,8 +125,7 @@
     if (busy) return;
     busy = true;
     try {
-      const list = ids ?? (await idsPromise);
-      const n = neighborId(list, id, dir);
+      const n = neighborId(ids ?? (await listPromise).ids, id, dir);
       // Ersetzen statt anfügen: „Zurück“ führt aus der Ansicht, nicht zum vorigen Bild.
       if (n !== null && !destroyed) navigate({ image: n }, true);
     } finally {
@@ -168,8 +178,9 @@
 
   // --- Zoom und Verschieben ---
   let zoom = $state<ZoomState>(fitState());
-  const natural = () => ({ w: img?.naturalWidth || 1, h: img?.naturalHeight || 1 });
-  const fitted = () => ({ w: img?.clientWidth || 1, h: img?.clientHeight || 1 });
+  // Maße des Bildes, wie es gedreht auf der Bühne steht.
+  const natural = () => turned({ w: img?.naturalWidth || 1, h: img?.naturalHeight || 1 }, rotation ?? 0);
+  const fitted = () => turned({ w: img?.clientWidth || 1, h: img?.clientHeight || 1 }, rotation ?? 0);
   const viewport = () => ({ w: stage?.clientWidth || 1, h: stage?.clientHeight || 1 });
   /** Zeigerposition relativ zur Mitte der Bühne. */
   function rel(e: { clientX: number; clientY: number }) {
@@ -243,7 +254,8 @@
       {#key id}
         <!-- Die Ausrichtung aus den EXIF-Daten wendet der Browser selbst an. -->
         <img bind:this={img} src={fileUrl(id)} alt={image && !stale ? image.name : ''} draggable="false"
-          style:transform={`translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`}
+          class:quarter={isQuarter(rotation ?? 0)} style:visibility={rotation === null ? 'hidden' : null}
+          style:transform={`translate(-50%, -50%) translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale}) rotate(${rotation ?? 0}deg)`}
           onerror={() => (imgError = true)} />
       {/key}
     {/if}
@@ -296,11 +308,13 @@
     font-size: 13px; color: var(--text-dim); font-variant-numeric: tabular-nums; pointer-events: none; }
   /* Die Bühne füllt das ganze Fenster; das Bild wird eingepasst. Ist die Seitenleiste offen, rückt es zur Seite. */
   .stage { position: absolute; inset: 0; display: grid; place-items: center; background: #000; overflow: hidden;
-    cursor: zoom-in; touch-action: none; transition: right 0.18s ease-out; }
+    container-type: size; cursor: zoom-in; touch-action: none; transition: right 0.18s ease-out; }
   .stage.zoomed { cursor: grab; }
   .stage.zoomed:active { cursor: grabbing; }
   .panel-open .stage { right: var(--panel); }
-  img { max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; }
+  img { position: absolute; left: 50%; top: 50%; max-width: 100cqw; max-height: 100cqh; object-fit: contain;
+    user-select: none; -webkit-user-drag: none; }
+  img.quarter { max-width: 100cqh; max-height: 100cqw; }
   .err { margin: 0; padding: 8px 14px; border-radius: var(--radius); background: var(--surface-hi);
     border: 1px solid var(--line); color: var(--danger); }
   .nav { position: absolute; top: 50%; z-index: 2; display: grid; place-items: center; width: 40px; height: 56px;

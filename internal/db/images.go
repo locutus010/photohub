@@ -24,6 +24,7 @@ type Image struct {
 	PreviewError  string
 	Rating        int
 	Favorite      bool
+	Rotation      int // Drehung durch den Nutzer: 0, 90, 180 oder 270 Grad im Uhrzeigersinn
 	LastViewed    *time.Time
 	Tags          []string
 }
@@ -33,7 +34,7 @@ const imageColumns = `id, root, rel_path, dir, name, size, mtime, fingerprint,
 	make, model, lens, f_number, exposure_time, iso, focal_length, flash,
 	has_gps, lat, lon, alt,
 	exif_error, missing, preview_state, preview_error,
-	rating, favorite, last_viewed`
+	rating, favorite, rotation, last_viewed`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -49,7 +50,7 @@ func scanImage(r rowScanner) (Image, error) {
 		&v.Info.ISO, &v.Info.FocalLength, &flash,
 		&v.Info.HasGPS, &v.Info.Lat, &v.Info.Lon, &alt,
 		&v.ExifError, &v.Missing, &v.PreviewState, &v.PreviewError,
-		&v.Rating, &v.Favorite, &lastViewed)
+		&v.Rating, &v.Favorite, &v.Rotation, &lastViewed)
 	if err != nil {
 		return Image{}, err
 	}

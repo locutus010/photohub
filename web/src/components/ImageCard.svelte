@@ -1,32 +1,58 @@
 <script lang="ts">
+  import { onDestroy, untrack } from 'svelte';
   import { patchImage, thumbUrl, type ImageDTO } from '../lib/api';
   import { navigate } from '../lib/route';
   import { showToast } from '../lib/toast';
   import { optimisticField } from '../lib/optimistic';
   import Stars from './Stars.svelte';
   import FavoriteButton from './FavoriteButton.svelte';
+  import RotateButton from './RotateButton.svelte';
+  import { inOrder, isQuarter, nextRotation, type Rotation } from '../lib/rotation';
 
-  let { image, width, height, x, y }: { image: ImageDTO; width: number; height: number; x: number; y: number } = $props();
+  let { image, width, height, x, y, held = false, onupdate, onhold, onrelease }: {
+    image: ImageDTO; width: number; height: number; x: number; y: number;
+    /** Die Kachel hat noch die Form von vor der Drehung: das Bild wird ganz eingepasst. */
+    held?: boolean;
+    /** Ändert Felder des Galerie-Eintrags; Änderungen erscheinen so sofort, Fehler setzen zurück. */
+    onupdate: (id: number, fields: Partial<ImageDTO>) => void;
+    /** Vor dem Drehen mit der Maus: die Anordnung soll stehen bleiben. */
+    onhold: (id: number, rotation: Rotation) => void;
+    /** Die Maus hat die Kachel verlassen. */
+    onrelease: (id: number) => void;
+  } = $props();
 
-  // Überschreibbare Ableitungen: Änderungen erscheinen sofort, Fehler setzen zurück.
-  let rating = $derived(image.rating);
-  let favorite = $derived(image.favorite);
+  // Fest gemerkt (die Kacheln sind nach ID geschlüsselt): gilt auch noch, wenn die Kachel beim
+  // Speichern schon aus dem Bild gescrollt ist.
+  const id = untrack(() => image.id);
 
   const ready = $derived(image.previewState === 'done');
   const heic = $derived(image.format === 'heic');
   const where = $derived([image.root, image.dir].filter(Boolean).join(' / '));
 
   const failed = () => showToast('Änderung konnte nicht gespeichert werden.');
-  const setRating = optimisticField(() => rating, (v) => (rating = v), (v) => patchImage(image.id, { rating: v }), failed);
-  const setFavorite = optimisticField(() => favorite, (v) => (favorite = v), (v) => patchImage(image.id, { favorite: v }), failed);
+  const setRating = optimisticField(() => image.rating, (v) => onupdate(id, { rating: v }), (v) => patchImage(id, { rating: v }), failed);
+  const setFavorite = optimisticField(() => image.favorite, (v) => onupdate(id, { favorite: v }), (v) => patchImage(id, { favorite: v }), failed);
+  const setRotation = optimisticField(() => image.rotation, (v: Rotation) => onupdate(id, { rotation: v }),
+    inOrder((v: Rotation) => patchImage(id, { rotation: v })), failed);
+
+  function rotate(e: MouseEvent) {
+    // detail 0 = per Tastatur ausgelöst; ohne Maus gibt es kein Verlassen der Kachel.
+    if (e.detail > 0 && matchMedia('(hover: hover)').matches) onhold(id, image.rotation);
+    setRotation(nextRotation(image.rotation));
+  }
+  onDestroy(() => onrelease(id));
 
   const open = () => navigate({ image: image.id });
 </script>
 
-<article class="card" style:width={width + 'px'} style:height={height + 'px'} style:left={x + 'px'} style:top={y + 'px'}>
+<article class="card" style:width={width + 'px'} style:height={height + 'px'} style:left={x + 'px'} style:top={y + 'px'}
+  onpointerleave={() => onrelease(id)}>
   <button type="button" class="thumb" onclick={open} aria-label={`${image.name} öffnen`}>
     {#if ready}
-      <img src={thumbUrl(image.id)} alt="" loading="lazy" decoding="async" />
+      <span class="pic">
+        <img src={thumbUrl(image.id)} alt="" loading="lazy" decoding="async"
+          class:quarter={isQuarter(image.rotation)} class:held style:rotate={`${image.rotation}deg`} />
+      </span>
     {:else}
       <span class="ph" class:failed={image.previewState === 'failed'}>
         {image.previewState === 'failed' ? 'Keine Vorschau' : 'Vorschau wird erstellt …'}
@@ -42,8 +68,11 @@
   <div class="over">
     <h3 title={where ? `${where} / ${image.name}` : image.name}>{image.name}</h3>
     <div class="row">
-      <Stars value={rating} onchange={setRating} />
-      <FavoriteButton value={favorite} onchange={setFavorite} />
+      <Stars value={image.rating} onchange={setRating} />
+      <span class="tools">
+        {#if ready}<RotateButton onclick={rotate} />{/if}
+        <FavoriteButton value={image.favorite} onchange={setFavorite} />
+      </span>
     </div>
   </div>
 </article>
@@ -53,7 +82,11 @@
     border-radius: var(--radius); box-sizing: border-box; }
   .card:hover, .card:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
   .thumb { position: absolute; inset: 0; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; }
-  img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .pic { position: absolute; inset: 0; container-type: size; }
+  img { position: absolute; left: 50%; top: 50%; width: 100%; height: 100%; translate: -50% -50%; object-fit: cover; }
+  /* Quer gedreht: Breite und Höhe der Kachel vertauscht. */
+  img.quarter { width: 100cqh; height: 100cqw; }
+  img.held { object-fit: contain; }
   .ph { position: absolute; inset: 0; display: grid; place-items: center; padding: 8px; text-align: center;
     font-size: 12px; color: var(--text-faint); }
   .ph.failed { color: var(--warn); }
@@ -66,5 +99,7 @@
   .card:hover .over, .card:focus-within .over { opacity: 1; pointer-events: auto; }
   @media (hover: none) { .over { opacity: 1; pointer-events: auto; } }
   h3 { margin: 0; font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+  /* Schmale Hochformat-Kacheln: Drehen und Favorit rutschen unter die Sterne statt aus der Kachel. */
+  .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-top: 2px; }
+  .tools { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 </style>

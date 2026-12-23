@@ -270,7 +270,7 @@ func TestIDsEndpointMatchesList(t *testing.T) {
 		assert.Equal(t, e.listIDs(t, q), got.IDs, q)
 	}
 	_, body := e.do("GET", "/api/images/ids?q=gibtsnicht", "")
-	assert.JSONEq(t, `{"ids":[]}`, string(body))
+	assert.JSONEq(t, `{"ids":[],"rotations":{}}`, string(body))
 	code, _ := e.do("GET", "/api/images/ids?minRating=x", "")
 	assert.Equal(t, 400, code)
 	// offset/limit werden ignoriert
@@ -350,4 +350,48 @@ func TestDTOFlashNull(t *testing.T) {
 	require.NoError(t, e.db.InsertImage(v))
 	_, body = e.do("GET", fmt.Sprintf("/api/images/%d", v.ID), "")
 	assert.Contains(t, string(body), `"flash":true`)
+}
+
+func TestPatchRotation(t *testing.T) {
+	e := newLibEnv(t)
+	id := e.add(t, "R", "a.jpg")
+	other := e.add(t, "R", "b.jpg")
+	path := fmt.Sprintf("/api/images/%d", id)
+	_, body := e.do("GET", path, "")
+	assert.Contains(t, string(body), `"rotation":0`)
+	code, body := e.do("PATCH", path, `{"rotation":90}`)
+	require.Equal(t, 200, code)
+	assert.Contains(t, string(body), `"rotation":90`)
+	assert.Contains(t, string(body), `"width":3840,"height":2160`, "Maße bleiben die der Datei")
+	for _, bad := range []string{"45", "-90", "360"} {
+		code, _ = e.do("PATCH", path, `{"rating":5,"rotation":`+bad+`}`)
+		assert.Equal(t, 400, code, bad)
+	}
+	_, body = e.do("GET", path, "")
+	assert.Contains(t, string(body), `"rotation":90`)
+	assert.Contains(t, string(body), `"rating":0`, "eine abgelehnte Anfrage ändert nichts")
+
+	_, body = e.do("GET", "/api/images/ids", "")
+	assert.JSONEq(t, fmt.Sprintf(`{"ids":[%d,%d],"rotations":{"%d":90}}`, id, other, id), string(body))
+}
+
+func TestMapEndpoint(t *testing.T) {
+	e := newLibEnv(t)
+	e.add(t, "R", "ohne.jpg")
+	code, body := e.do("GET", "/api/images/map", "")
+	require.Equal(t, 200, code)
+	assert.JSONEq(t, `{"points":[],"total":1}`, string(body))
+
+	v := &db.Image{Root: "R", RelPath: "g.jpg", Fingerprint: "g", MTime: time.Unix(1, 0),
+		Info: media.Info{Format: "jpeg", HasGPS: true, Lat: -33.8568, Lon: 151.2153}}
+	require.NoError(t, e.db.InsertImage(v))
+	_, body = e.do("GET", "/api/images/map", "")
+	assert.JSONEq(t, fmt.Sprintf(`{"points":[{"id":%d,"lat":-33.8568,"lon":151.2153,"name":"g.jpg"}],"total":2}`, v.ID), string(body))
+	_, body = e.do("GET", "/api/images/map?favorite=1", "")
+	assert.JSONEq(t, `{"points":[],"total":0}`, string(body))
+	code, _ = e.do("GET", "/api/images/map?minRating=x", "")
+	assert.Equal(t, 400, code)
+	_, body = e.do("GET", "/api/images/ids?located=1", "")
+	assert.JSONEq(t, fmt.Sprintf(`{"ids":[%d],"rotations":{}}`, v.ID), string(body))
+	assert.Equal(t, 401, do(e.h, "GET", "/api/images/map", "", nil).Code)
 }

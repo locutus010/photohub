@@ -4,7 +4,12 @@
   import { route, navigate, type Sort } from '../lib/route';
   import { showToast } from '../lib/toast';
 
-  let { total, onslideshow }: { total: number | null; onslideshow?: () => void } = $props();
+  let { total, located = null, onslideshow }: {
+    total: number | null;
+    /** Auf der Karte: wie viele der Bilder einen Ort haben. */
+    located?: number | null;
+    onslideshow?: () => void;
+  } = $props();
   let search = $state('');
   let tags = $state<TagCount[]>([]);
   let timer: ReturnType<typeof setTimeout>;
@@ -46,6 +51,12 @@
 </script>
 
 <div class="bar" role="search">
+  {#if $route.view.kind !== 'folder'}
+    <div class="mode" role="group" aria-label="Darstellung">
+      <button type="button" aria-pressed={!$route.map} onclick={() => navigate({ map: false, image: null })}>Raster</button>
+      <button type="button" aria-pressed={$route.map} onclick={() => navigate({ map: true, image: null })}>Karte</button>
+    </div>
+  {/if}
   <input class="search" type="search" placeholder={$route.view.kind === 'folder' ? 'In diesem Ordner suchen …' : 'Alle Ordner durchsuchen …'} aria-label="Suchen"
     bind:value={search} oninput={onsearch} />
   <select aria-label="Tag" value={$route.tag} onchange={(e) => navigate({ tag: e.currentTarget.value, image: null })}>
@@ -69,7 +80,7 @@
   </button>
   <button type="button" class="show" onclick={() => onslideshow?.()}>▶ Diashow</button>
   <button type="button" class="scan" onclick={rescan}>Neu einlesen</button>
-  {#if total !== null}<span class="count">{total} {total === 1 ? 'Bild' : 'Bilder'}</span>{/if}
+  {#if total !== null}<span class="count">{#if located !== null}{located} von {total} mit Ort{:else}{total} {total === 1 ? 'Bild' : 'Bilder'}{/if}</span>{/if}
 </div>
 
 <style>
@@ -79,6 +90,11 @@
     padding: 6px 10px; color: var(--text); }
   input:focus, select:focus { border-color: var(--accent); outline: none; }
   button:hover, select:hover { background: var(--surface-hi); }
+  .mode { display: inline-flex; }
+  .mode button { color: var(--text-dim); }
+  .mode button:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+  .mode button:last-child { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; }
+  .mode button[aria-pressed='true'] { background: var(--surface-hi); color: var(--accent); }
   .dir { padding: 6px 10px; }
   .show { color: var(--accent); }
   .scan { color: var(--text-dim); }

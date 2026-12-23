@@ -18,6 +18,8 @@ export type Gallery = Readable<GalleryState> & {
   refreshPending: () => Promise<void>;
   /** Ersetzt den geladenen Eintrag mit derselben ID. */
   patch: (image: ImageDTO) => void;
+  /** Ändert einzelne Felder des geladenen Eintrags mit dieser ID. */
+  update: (id: number, fields: Partial<ImageDTO>) => void;
 };
 
 const EMPTY: GalleryState = { items: [], total: 0, loading: false, error: '' };
@@ -93,10 +95,11 @@ export function createGallery(initial: FetchPage): Gallery {
     return refresh();
   }
 
-  function patch(image: ImageDTO) {
-    if (!state.items.some((v) => v.id === image.id)) return;
-    set({ ...state, items: state.items.map((v) => (v.id === image.id ? image : v)) });
+  function update(id: number, fields: Partial<ImageDTO>) {
+    if (!state.items.some((v) => v.id === id)) return;
+    set({ ...state, items: state.items.map((v) => (v.id === id ? { ...v, ...fields } : v)) });
   }
+  const patch = (image: ImageDTO) => update(image.id, image);
 
   function reset(next?: FetchPage) {
     generation++;
@@ -106,7 +109,7 @@ export function createGallery(initial: FetchPage): Gallery {
     set({ ...EMPTY });
   }
 
-  return { subscribe: store.subscribe, loadMore, reset, refresh, refreshPending, patch };
+  return { subscribe: store.subscribe, loadMore, reset, refresh, refreshPending, patch, update };
 }
 
 const SCROLL_PREFIX = 'ph-scroll:';
@@ -130,6 +133,7 @@ export function queryFromRoute(r: RouteState): Omit<ImageQuery, 'offset' | 'limi
     dir: v.kind === 'folder' ? v.dir : undefined,
     favorite: v.kind === 'favorites',
     recent: v.kind === 'recent',
+    located: r.map, // Blättern und Diashow laufen auf der Karte nur durch Bilder mit Ort
     q: r.q, tag: r.tag, minRating: r.minRating, sort: r.sort, order: r.order,
   };
 }

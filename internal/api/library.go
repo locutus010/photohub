@@ -55,6 +55,7 @@ type ImageDTO struct {
 	GPS          *GPSDTO    `json:"gps"`
 	Rating       int        `json:"rating"`
 	Favorite     bool       `json:"favorite"`
+	Rotation     int        `json:"rotation"` // Drehung durch den Nutzer; Width/Height gelten ohne sie
 	LastViewed   *time.Time `json:"lastViewed"`
 	Tags         []string   `json:"tags"`
 	PreviewState string     `json:"previewState"`
@@ -80,7 +81,7 @@ func toDTO(v db.Image) ImageDTO {
 		Format: in.Format, Width: in.Width, Height: in.Height, TakenRaw: in.TakenRaw,
 		Make: in.Make, Model: in.Model, Lens: in.Lens, FNumber: in.FNumber, ExposureTime: in.ExposureTime,
 		ISO: in.ISO, FocalLength: in.FocalLength, Flash: in.Flash, GPS: gps,
-		Rating: v.Rating, Favorite: v.Favorite, LastViewed: v.LastViewed, Tags: tags,
+		Rating: v.Rating, Favorite: v.Favorite, Rotation: v.Rotation, LastViewed: v.LastViewed, Tags: tags,
 		PreviewState: v.PreviewState, ExifError: v.ExifError,
 	}
 }
@@ -153,6 +154,7 @@ func registerLibraryRoutes(protected *http.ServeMux, deps Deps) {
 	protected.HandleFunc("GET /api/folders", h.folders)
 	protected.HandleFunc("GET /api/images", h.list)
 	protected.HandleFunc("GET /api/images/ids", h.ids)
+	protected.HandleFunc("GET /api/images/map", h.points)
 	protected.HandleFunc("GET /api/images/{id}", h.get)
 	protected.HandleFunc("PATCH /api/images/{id}", h.patch)
 	protected.HandleFunc("PUT /api/images/{id}/tags", h.setTags)
@@ -207,7 +209,8 @@ func parseQuery(w http.ResponseWriter, r *http.Request, paging bool) (db.Query, 
 	q := db.Query{
 		Root: p.Get("root"), Dir: p.Get("dir"), Text: p.Get("q"), Tag: p.Get("tag"),
 		Favorite: p.Get("favorite") == "1", Recent: p.Get("recent") == "1",
-		Sort: p.Get("sort"),
+		Located: p.Get("located") == "1",
+		Sort:    p.Get("sort"),
 	}
 	type intParam struct {
 		key string
@@ -278,7 +281,7 @@ func (h *libraryHandler) ids(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ids, err := h.deps.DB.ListIDs(q)
+	ids, rotations, err := h.deps.DB.ListIDs(q)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -286,7 +289,32 @@ func (h *libraryHandler) ids(w http.ResponseWriter, r *http.Request) {
 	if ids == nil {
 		ids = []int64{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ids": ids})
+	writeJSON(w, http.StatusOK, map[string]any{"ids": ids, "rotations": rotations})
+}
+
+// pointDTO ist ein Pin der Weltkarte.
+type pointDTO struct {
+	ID   int64   `json:"id"`
+	Lat  float64 `json:"lat"`
+	Lon  float64 `json:"lon"`
+	Name string  `json:"name"`
+}
+
+func (h *libraryHandler) points(w http.ResponseWriter, r *http.Request) {
+	q, ok := parseQuery(w, r, false)
+	if !ok {
+		return
+	}
+	ps, total, err := h.deps.DB.ListPoints(q)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	out := make([]pointDTO, len(ps))
+	for i, p := range ps {
+		out[i] = pointDTO(p)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"points": out, "total": total})
 }
 
 func (h *libraryHandler) viewed(w http.ResponseWriter, r *http.Request) {
@@ -328,12 +356,17 @@ func (h *libraryHandler) patch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Rating   *int  `json:"rating"`
 		Favorite *bool `json:"favorite"`
+		Rotation *int  `json:"rotation"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
 	}
 	if body.Rating != nil && (*body.Rating < 0 || *body.Rating > 5) {
 		writeError(w, http.StatusBadRequest, "Bewertung muss zwischen 0 und 5 liegen")
+		return
+	}
+	if body.Rotation != nil && !db.ValidRotation(*body.Rotation) {
+		writeError(w, http.StatusBadRequest, "Drehung muss 0, 90, 180 oder 270 Grad sein")
 		return
 	}
 	if _, err := h.deps.DB.GetImage(id); err != nil {
@@ -348,6 +381,12 @@ func (h *libraryHandler) patch(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Favorite != nil {
 		if err := h.deps.DB.SetFavorite(id, *body.Favorite); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+	}
+	if body.Rotation != nil {
+		if err := h.deps.DB.SetRotation(id, *body.Rotation); err != nil {
 			h.fail(w, r, err)
 			return
 		}

@@ -241,7 +241,7 @@ func TestListIDsMatchesListOrder(t *testing.T) {
 		}
 		qp := q
 		qp.Offset, qp.Limit = 1, 2 // ListIDs ignoriert Offset und Limit
-		ids, err := d.ListIDs(qp)
+		ids, _, err := d.ListIDs(qp)
 		require.NoError(t, err)
 		require.Equal(t, want, ids, fmt.Sprintf("%+v", q))
 	}
@@ -319,4 +319,77 @@ func TestSearchOperatorCharacters(t *testing.T) {
 	got, _, err := d.ListImages(Query{Text: "a*b -x- AND"})
 	require.NoError(t, err)
 	require.Len(t, got, 1)
+}
+
+func TestRotation(t *testing.T) {
+	d := openTest(t)
+	a := addImage(t, d, "R", "a.jpg")
+	b := addImage(t, d, "R", "b.jpg")
+	got, err := d.GetImage(a.ID)
+	require.NoError(t, err)
+	require.Equal(t, 0, got.Rotation)
+
+	for _, deg := range []int{90, 180, 270, 0, 90} {
+		require.NoError(t, d.SetRotation(a.ID, deg))
+		got, err = d.GetImage(a.ID)
+		require.NoError(t, err)
+		require.Equal(t, deg, got.Rotation)
+	}
+	for _, deg := range []int{45, -90, 360} {
+		require.Error(t, d.SetRotation(a.ID, deg))
+	}
+	require.ErrorIs(t, d.SetRotation(9999, 90), ErrNotFound)
+
+	ids, rotations, err := d.ListIDs(Query{})
+	require.NoError(t, err)
+	require.Equal(t, []int64{a.ID, b.ID}, ids)
+	require.Equal(t, map[int64]int{a.ID: 90}, rotations, "nur gedrehte Bilder")
+}
+
+func TestRotationSurvivesMoveAndFileChange(t *testing.T) {
+	d := openTest(t)
+	v := addImage(t, d, "R", "a.jpg")
+	require.NoError(t, d.SetRotation(v.ID, 270))
+	require.NoError(t, d.MoveImage(v.ID, "R", "neu/b.jpg"))
+	require.NoError(t, d.UpdateFile(v.ID, 5, time.Unix(9, 0), "fp-neu", v.Info, ""))
+	got, err := d.GetImage(v.ID)
+	require.NoError(t, err)
+	require.Equal(t, 270, got.Rotation)
+}
+
+func addLocated(t *testing.T, d *DB, rel string, lat, lon float64) *Image {
+	t.Helper()
+	v := newImage("R", rel, "fp-"+rel)
+	v.Info.HasGPS, v.Info.Lat, v.Info.Lon = true, lat, lon
+	require.NoError(t, d.InsertImage(v))
+	return v
+}
+
+func TestListPoints(t *testing.T) {
+	d := openTest(t)
+	without := newImage("R", "0-ohne.jpg", "fp-ohne")
+	without.Info.HasGPS, without.Info.Lat, without.Info.Lon = false, 0, 0
+	require.NoError(t, d.InsertImage(without))
+	b := addLocated(t, d, "b.jpg", -33.85, 151.21)
+	a := addLocated(t, d, "a.jpg", 48.1, 11.5)
+	gone := addLocated(t, d, "weg.jpg", 1, 2)
+	_, err := d.sql.Exec("UPDATE images SET missing = 1 WHERE id = ?", gone.ID)
+	require.NoError(t, err)
+	require.NoError(t, d.SetFavorite(b.ID, true))
+	require.NoError(t, d.SetFavorite(without.ID, true))
+
+	points, total, err := d.ListPoints(Query{})
+	require.NoError(t, err)
+	require.Equal(t, 3, total, "zählt auch Bilder ohne Ort")
+	require.Equal(t, []Point{{a.ID, 48.1, 11.5, "a.jpg"}, {b.ID, -33.85, 151.21, "b.jpg"}}, points)
+
+	points, total, err = d.ListPoints(Query{Favorite: true, Limit: 1, Offset: 1})
+	require.NoError(t, err)
+	require.Equal(t, 2, total)
+	require.Equal(t, []Point{{b.ID, -33.85, 151.21, "b.jpg"}}, points)
+
+	// Blättern und Diashow auf der Karte: dieselben Bilder in derselben Reihenfolge.
+	ids, _, err := d.ListIDs(Query{Located: true})
+	require.NoError(t, err)
+	require.Equal(t, []int64{a.ID, b.ID}, ids)
 }

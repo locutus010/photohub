@@ -85,6 +85,15 @@ test('patch replaces the matching item only', async () => {
   expect(get(g).items.map((v) => v.id)).toEqual([1, 2, 3]);
 });
 
+test('update changes single fields and keeps earlier changes', async () => {
+  const g = createGallery(listPager(() => many(3)));
+  await g.loadMore();
+  g.update(2, { favorite: true });
+  g.update(2, { rotation: 90 }); // der Favorit darf nicht zurückspringen
+  expect(get(g).items[1]).toMatchObject({ id: 2, name: 'v2', favorite: true, rotation: 90 });
+  expect(get(g).items[0]).not.toHaveProperty('rotation');
+});
+
 test('refresh reloads all loaded items in place without loading state', async () => {
   let rows = many(130, { previewState: 'pending' });
   const fetchPage = listPager(() => rows);
@@ -162,11 +171,17 @@ test('refreshPending only fetches while a loaded item awaits its preview', async
 });
 
 test('queryFromRoute bildet die Route auf die Listenabfrage ab', () => {
-  const base = { q: '', tag: '', minRating: 0, sort: 'name' as const, order: 'asc' as const, image: null };
+  const base = { q: '', tag: '', minRating: 0, sort: 'name' as const, order: 'asc' as const, image: null, map: false };
   expect(queryFromRoute({ ...base, view: { kind: 'folder', root: 'a', dir: 'b/c' }, q: 'x', tag: 't', minRating: 3, sort: 'taken', order: 'desc' }))
-    .toEqual({ root: 'a', dir: 'b/c', favorite: false, recent: false, q: 'x', tag: 't', minRating: 3, sort: 'taken', order: 'desc' });
+    .toEqual({ root: 'a', dir: 'b/c', favorite: false, recent: false, located: false, q: 'x', tag: 't', minRating: 3, sort: 'taken', order: 'desc' });
   expect(queryFromRoute({ ...base, view: { kind: 'favorites' } }))
     .toMatchObject({ root: undefined, dir: undefined, favorite: true, recent: false });
   expect(queryFromRoute({ ...base, view: { kind: 'recent' }, sort: 'viewed', order: 'desc' }))
     .toMatchObject({ favorite: false, recent: true, sort: 'viewed' });
+});
+
+test('queryFromRoute asks for located images on the map only', () => {
+  const r = { view: { kind: 'all' as const }, q: '', tag: '', minRating: 0, sort: 'name' as const, order: 'asc' as const, image: null };
+  expect(queryFromRoute({ ...r, map: true }).located).toBe(true);
+  expect(queryFromRoute({ ...r, map: false }).located).toBe(false);
 });

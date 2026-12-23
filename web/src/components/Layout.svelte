@@ -4,6 +4,7 @@
   import { route, navigate, viewChange } from '../lib/route';
   import { statusChanges } from '../lib/status';
   import { queryFromRoute } from '../lib/gallery';
+  import type { IdList } from '../lib/rotation';
   import { showToast } from '../lib/toast';
   import Sidebar from './Sidebar.svelte';
   import Gallery from './Gallery.svelte';
@@ -57,16 +58,16 @@
   }
 
   // Diashow über der Galerie; `endedOn` ist das Bild, auf dem sie endete (die Ansicht meldet es nicht als angesehen).
-  let slideshow = $state<{ ids: number[]; startId: number | null } | null>(null);
+  let slideshow = $state.raw<(IdList & { startId: number | null }) | null>(null);
   let endedOn = $state<number | null>(null);
   let starting = false;
   async function onslideshow(startId?: number) {
     if (slideshow || starting) return;
     starting = true;
     try {
-      const ids = await listIds(queryFromRoute($route));
-      if (ids.length === 0) showToast('Keine Bilder für die Diashow');
-      else slideshow = { ids, startId: startId ?? null };
+      const list = await listIds(queryFromRoute($route));
+      if (list.ids.length === 0) showToast('Keine Bilder für die Diashow');
+      else slideshow = { ...list, startId: startId ?? null };
     } catch {
       showToast('Diashow konnte nicht gestartet werden.');
     } finally {
@@ -100,7 +101,7 @@
   </main>
 </div>
 {#if slideshow}
-  <Slideshow ids={slideshow.ids} startId={slideshow.startId} onend={slideshowEnded} />
+  <Slideshow ids={slideshow.ids} rotations={slideshow.rotations} startId={slideshow.startId} onend={slideshowEnded} />
 {/if}
 
 <style>

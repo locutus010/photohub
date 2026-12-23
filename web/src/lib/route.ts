@@ -8,6 +8,8 @@ export type View =
   | { kind: 'recent' };
 export type RouteState = {
   view: View; q: string; tag: string; minRating: number; sort: Sort; order: 'asc' | 'desc'; image: number | null;
+  /** Weltkarte statt Raster; Ordner haben keine. */
+  map: boolean;
 };
 
 const SORTS: Sort[] = ['name', 'taken', 'date', 'rating', 'viewed'];
@@ -51,6 +53,7 @@ export function parseRoute(url: URL): RouteState {
     sort: SORTS.includes(sort) ? sort : def.sort,
     order: order === 'desc' || order === 'asc' ? order : def.order,
     image: p.get('image') !== null && Number.isInteger(image) && image > 0 ? image : null,
+    map: view.kind !== 'folder' && p.get('map') === '1',
   };
 }
 
@@ -70,6 +73,7 @@ export function routeToUrl(s: RouteState): string {
   const def = defaultSort(v);
   if (s.sort !== def.sort) p.set('sort', s.sort);
   if (s.order !== def.order) p.set('order', s.order);
+  if (s.map && v.kind !== 'folder') p.set('map', '1');
   if (s.image !== null) p.set('image', String(s.image));
   const qs = p.toString();
   return qs ? `${path}?${qs}` : path;

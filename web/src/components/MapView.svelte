@@ -3,6 +3,7 @@
   import L from 'leaflet';
   import 'leaflet/dist/leaflet.css';
   import { formatCoord, osmLink } from '../lib/exif';
+  import { osmLayer } from '../lib/osm';
 
   let { lat, lon, alt = null, visible = true }: {
     lat: number;
@@ -19,10 +20,7 @@
   onMount(() => {
     const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#8fb8d9';
     map = L.map(el!, { zoomControl: true }).setView([lat, lon], 13);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende',
-    }).addTo(map);
+    osmLayer().addTo(map);
     marker = L.circleMarker([lat, lon], {
       radius: 8, color: accent, weight: 2, fillColor: accent, fillOpacity: 0.8,
     }).addTo(map);

@@ -73,9 +73,19 @@ füllt sich also nach und nach (neu laden zeigt den aktuellen Stand), und fehlen
 erscheinen, sobald sie erzeugt sind. Wird der Server mittendrin neu gestartet, bleiben die schon
 eingetragenen Bilder erhalten. Spätere Scans erzeugen nur Neues.
 
+## Drehen
+
+In der Übersicht erscheint beim Darüberfahren neben dem Favoritensymbol ein Drehknopf; jeder Klick
+dreht um 90° nach rechts. Photohub merkt sich die Drehung in seiner Datenbank und zeigt das Bild
+überall so an. Die Bilddatei bleibt unverändert, andere Programme sehen die Drehung also nicht.
+
 ## Karte
 
-Die Karte in der Bildansicht zeigt den Aufnahmeort aus den GPS-Daten des Bildes. Sie braucht
+„Alle“, „Favoriten“ und „Zuletzt angesehen“ lassen sich mit `Raster | Karte` auf eine Weltkarte
+umschalten. Nahe Bilder stehen dort als Gruppe mit Anzahl; beim Hineinzoomen teilt sie sich in
+einzelne Pins, ein Klick darauf öffnet das Bild. Bilder ohne GPS-Daten fehlen auf der Karte.
+
+Die Karte in der Bildansicht zeigt den Aufnahmeort des einzelnen Bildes. Beide Karten brauchen
 **Internet im Browser**: Die Kartenkacheln lädt der Browser direkt von openstreetmap.org. Ohne
 Internetzugang im Browser bleibt die Karte leer; alles andere funktioniert.
 

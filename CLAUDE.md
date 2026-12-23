@@ -59,6 +59,9 @@ web/                Svelte-Oberfläche (Vite, Vitest, Leaflet)
   `@eaDir`, `#recycle`, `.thumbnails`) wird übergangen.
 - Vorschau: WebP, lange Kante 480 px, Ausrichtung angewandt. HEIC-Ansichtsbild: JPEG, erst bei
   Bedarf erzeugt, Cache begrenzt durch `PH_HEIC_CACHE`.
+- **Drehung durch den Nutzer** steht nur in der Datenbank (`images.rotation`, Grad im Uhrzeigersinn,
+  zusätzlich zur EXIF-Ausrichtung); der Browser dreht per CSS. Vorschau, HEIC-JPEG und
+  `width`/`height` bleiben ungedreht. Jede Ansicht, die ein Bild zeigt, muss sie anwenden.
 - Oberflächentexte, Logs und Fehlermeldungen deutsch, Code-Bezeichner englisch.
 
 ## Commits

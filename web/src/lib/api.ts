@@ -1,15 +1,20 @@
 import type { Sort } from './route';
+import type { IdList, Rotation } from './rotation';
 
 export type GPS = { lat: number; lon: number; alt: number | null };
 export type ImageDTO = {
   id: number; root: string; dir: string; name: string; size: number; mtime: string;
-  format: string; width: number; height: number;
+  format: string;
+  /** Maße ohne die Drehung durch den Nutzer. */
+  width: number; height: number;
+  rotation: Rotation;
   takenRaw: string; make: string; model: string; lens: string;
   fNumber: number; exposureTime: number; iso: number; focalLength: number;
   flash: boolean | null; gps: GPS | null;
   rating: number; favorite: boolean; lastViewed: string | null;
   tags: string[]; previewState: string; exifError: string;
 };
+export type MapPoint = { id: number; lat: number; lon: number; name: string };
 export type FolderNode = { name: string; root: string; dir: string; count: number; children: FolderNode[] };
 export type AuthState = { authenticated: boolean; setupRequired: boolean };
 export type ImageList = { items: ImageDTO[]; total: number };
@@ -23,7 +28,7 @@ export type Status = {
 };
 export type ImageQuery = {
   root?: string; dir?: string; q?: string; tag?: string; minRating?: number;
-  favorite?: boolean; recent?: boolean; sort?: Sort; order?: 'asc' | 'desc'; offset?: number; limit?: number;
+  favorite?: boolean; recent?: boolean; located?: boolean; sort?: Sort; order?: 'asc' | 'desc'; offset?: number; limit?: number;
 };
 
 export class ApiError extends Error {
@@ -94,6 +99,7 @@ function queryString(q: Omit<ImageQuery, 'offset' | 'limit'> & { offset?: number
   if (q.minRating) p.set('minRating', String(q.minRating));
   if (q.favorite) p.set('favorite', '1');
   if (q.recent) p.set('recent', '1');
+  if (q.located) p.set('located', '1');
   if (q.sort) p.set('sort', q.sort);
   if (q.order) p.set('order', q.order);
   if (q.offset) p.set('offset', String(q.offset));
@@ -103,13 +109,14 @@ function queryString(q: Omit<ImageQuery, 'offset' | 'limit'> & { offset?: number
 }
 
 export const listImages = (q: ImageQuery = {}) => request<ImageList>('GET', '/api/images' + queryString(q));
-/** Alle IDs der Abfrage in Anzeigereihenfolge (Offset und Limit entfallen). */
-export async function listIds(q: Omit<ImageQuery, 'offset' | 'limit'> = {}): Promise<number[]> {
-  const r = await request<{ ids: number[] }>('GET', '/api/images/ids' + queryString(q));
-  return r.ids;
-}
+/** Alle IDs der Abfrage in Anzeigereihenfolge (Offset und Limit entfallen) samt Drehungen. */
+export const listIds = (q: Omit<ImageQuery, 'offset' | 'limit'> = {}) =>
+  request<IdList>('GET', '/api/images/ids' + queryString(q));
+/** Aufnahmeorte aller Treffer; `total` zählt auch die Bilder ohne Ort. */
+export const listPoints = (q: Omit<ImageQuery, 'offset' | 'limit'> = {}) =>
+  request<{ points: MapPoint[]; total: number }>('GET', '/api/images/map' + queryString(q));
 export const getImage = (id: number) => request<ImageDTO>('GET', `/api/images/${id}`);
-export const patchImage = (id: number, patch: { rating?: number; favorite?: boolean }) =>
+export const patchImage = (id: number, patch: { rating?: number; favorite?: boolean; rotation?: Rotation }) =>
   request<ImageDTO>('PATCH', `/api/images/${id}`, patch);
 export const putTags = (id: number, tags: string[]) => request<ImageDTO>('PUT', `/api/images/${id}/tags`, { tags });
 export const markViewed = (id: number) => request<void>('POST', `/api/images/${id}/viewed`);

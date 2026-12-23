@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { getFolders, getImage, listImages, listIds, onUnauthorized, login, patchImage, whenWritesSettled } from './api';
+import { getFolders, getImage, listImages, listIds, listPoints, onUnauthorized, login, patchImage, whenWritesSettled } from './api';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -29,12 +29,12 @@ test('listImages builds query string', async () => {
   expect(url).toBe('/api/images?root=Fotos&dir=a+b&q=x%26y&favorite=1&sort=taken&order=desc&offset=60');
 });
 
-test('listIds builds query string and unwraps ids', async () => {
-  const f = vi.fn(async () => new Response('{"ids":[3,1,2]}'));
+test('listIds builds query string and returns ids with rotations', async () => {
+  const f = vi.fn(async () => new Response('{"ids":[3,1,2],"rotations":{"1":90}}'));
   vi.stubGlobal('fetch', f);
-  const ids = await listIds({ tag: 'urlaub', recent: true, minRating: 2 });
+  const list = await listIds({ tag: 'urlaub', recent: true, minRating: 2 });
   expect((f.mock.calls as unknown as [string][])[0][0]).toBe('/api/images/ids?tag=urlaub&minRating=2&recent=1');
-  expect(ids).toEqual([3, 1, 2]);
+  expect(list).toEqual({ ids: [3, 1, 2], rotations: { 1: 90 } });
 });
 
 test('whenWritesSettled waits for running writes, not for reads', async () => {
@@ -57,4 +57,12 @@ test('whenWritesSettled waits for running writes, not for reads', async () => {
   releases[0]();
   await read;
   await whenWritesSettled(); // nichts offen: sofort erledigt
+});
+
+test('listPoints and listIds pass the location filter', async () => {
+  const f = vi.fn(async () => new Response('{"points":[{"id":1,"lat":1.5,"lon":-2,"name":"a"}],"total":4}'));
+  vi.stubGlobal('fetch', f);
+  expect((await listPoints({ favorite: true })).points).toEqual([{ id: 1, lat: 1.5, lon: -2, name: 'a' }]);
+  await listIds({ located: true });
+  expect((f.mock.calls as unknown as [string][]).map((c) => c[0])).toEqual(['/api/images/map?favorite=1', '/api/images/ids?located=1']);
 });

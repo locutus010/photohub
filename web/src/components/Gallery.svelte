@@ -1,14 +1,16 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { getImage, listIds, listImages, whenWritesSettled } from '../lib/api';
-  import { route, routeToUrl, type RouteState } from '../lib/route';
+  import { navigate, route, routeToUrl, type RouteState } from '../lib/route';
   import { justify } from '../lib/justify';
   import { visibleRange } from '../lib/virtual';
   import { createGallery, loadScroll, PAGE_SIZE, queryFromRoute, saveScroll } from '../lib/gallery';
+  import { turned, type Rotation } from '../lib/rotation';
   import { toast } from '../lib/toast';
   import Toolbar from './Toolbar.svelte';
   import ImageCard from './ImageCard.svelte';
   import ViewerOverlay from './ViewerOverlay.svelte';
+  import WorldMap from './WorldMap.svelte';
 
   // Der Schlüssel ignoriert `image`, damit das Öffnen eines Bildes die Liste nicht verwirft.
   const keyOf = (r: RouteState) => routeToUrl({ ...r, image: null });
@@ -31,7 +33,7 @@
 
   /** Der Bestand hat sich geändert (Scan beendet): geladene Einträge still neu laden. */
   export function libraryChanged() {
-    gallery.refresh();
+    if (!$route.map) gallery.refresh();
     listVersion++;
   }
   // Zähler für die Bildansicht: ihre ID-Liste wird nach Änderungen am Bestand neu geladen.
@@ -48,7 +50,8 @@
     await tick(); // die Ansicht speichert beim Abbauen
     await whenWritesSettled();
     toolbar?.reloadTags();
-    // In „Zuletzt angesehen“ ändert sich die Reihenfolge, sonst genügt die eine Karte.
+    if ($route.map) return; // die Weltkarte zeigt nichts davon
+    // In „Zuletzt angesehen“ ändert sich die Reihenfolge, sonst genügt die eine Kachel.
     if ($route.view.kind === 'recent') {
       gallery.refresh();
       return;
@@ -65,10 +68,15 @@
   let raf = 0;
 
   let currentLoaded = $state(false);
+  let mapCount = $state<{ located: number; total: number } | null>(null);
   const g = $derived($gallery);
   // Breite des Rasters; die Kacheln werden in Zeilen gleicher Höhe angeordnet.
   let gridWidth = $state(0);
-  const layout = $derived(justify(g.items.map((i) => ({ w: i.width, h: i.height })), gridWidth));
+  // Mit der Maus gedrehte Kachel: bis der Zeiger sie verlässt, gilt für die Anordnung die alte
+  // Drehung. Sonst spränge der Knopf beim zweiten Klick unter dem Zeiger weg.
+  let held = $state.raw<{ id: number; rotation: Rotation } | null>(null);
+  const layout = $derived(justify(g.items.map((i) =>
+    turned({ w: i.width, h: i.height }, held?.id === i.id ? held.rotation : i.rotation)), gridWidth));
   // Nur Kacheln im sichtbaren Bereich ±2 Bildschirmhöhen stehen im DOM; das Raster behält
   // die volle Höhe, damit Bildlaufleiste und gespeicherte Position stimmen.
   let grid = $state<HTMLElement>();
@@ -100,9 +108,11 @@
     restoring = true;
     currentLoaded = false;
     if (scroller) scroller.scrollTop = 0;
+    if ($route.map) return; // die Karte lädt selbst; das Raster startet beim Zurückschalten
     await gallery.loadMore();
     await tick();
     if (key !== currentKey) return; // ein neuerer Start ist zuständig
+    measure(); // nach der Karte ist das Raster neu im Dokument
     currentLoaded = true;
     // So viele Seiten nachladen, bis die gespeicherte Position erreichbar ist.
     while (scroller && target > 0 && key === currentKey && scroller.scrollHeight - scroller.clientHeight < target) {
@@ -178,23 +188,33 @@
   });
 </script>
 
-<section bind:this={root}>
+<section bind:this={root} class:map={$route.map}>
   <h2>{title}</h2>
-  <Toolbar bind:this={toolbar} {onslideshow} total={currentLoaded || g.total ? g.total : null} />
+  <Toolbar bind:this={toolbar} {onslideshow} located={$route.map ? mapCount?.located : null}
+    total={$route.map ? (mapCount?.total ?? null) : currentLoaded || g.total ? g.total : null} />
   {#if g.error}
     <p class="msg err" role="alert">
       {g.error} <button type="button" onclick={() => gallery.loadMore()}>Erneut versuchen</button>
     </p>
   {/if}
+  {#if $route.map}
+    <WorldMap query={queryFromRoute($route)} version={listVersion}
+      onopen={(id) => navigate({ image: id })} oncount={(c) => (mapCount = c)} />
+  {:else}
   <div class="grid" bind:this={grid} bind:clientWidth={gridWidth} style:height={layout.height + 'px'}>
     {#each visible as b (g.items[b.index].id)}
-      <ImageCard image={g.items[b.index]} width={b.width} height={b.height} x={b.x} y={b.y} />
+      {@const image = g.items[b.index]}
+      <ImageCard {image} width={b.width} height={b.height} x={b.x} y={b.y} held={held?.id === image.id}
+        onupdate={gallery.update}
+        onhold={(id, rotation) => { if (held?.id !== id) held = { id, rotation }; }}
+        onrelease={(id) => { if (held?.id === id) held = null; }} />
     {/each}
   </div>
+  {/if}
   {#if $route.image !== null}
     <ViewerOverlay id={$route.image} items={g.items} {loadIds} {listVersion} {onclose} {onslideshow} {fromSlideshow} />
   {/if}
-  {#if settled && !g.loading && !g.error && g.items.length === 0}
+  {#if !$route.map && settled && !g.loading && !g.error && g.items.length === 0}
     <p class="msg">Keine Bilder gefunden. Passe Suche oder Filter an.</p>
   {/if}
   {#if g.loading}<p class="msg" aria-live="polite">Lädt …</p>{/if}
@@ -205,6 +225,7 @@
 <style>
   h2 { margin: 0 0 14px; font-size: 20px; font-weight: 400; }
   .grid { position: relative; }
+  section.map { height: 100%; display: flex; flex-direction: column; }
   .msg { color: var(--text-faint); margin: 24px 0; }
   .err { color: var(--danger); }
   .err button { margin-left: 8px; background: var(--surface-hi); border: 1px solid var(--line); border-radius: var(--radius); padding: 3px 10px; }

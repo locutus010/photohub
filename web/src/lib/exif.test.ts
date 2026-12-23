@@ -5,7 +5,7 @@ import {
 } from './exif';
 
 const base: ImageDTO = {
-  id: 1, root: 'a', dir: '', name: 'x', size: 0, mtime: '', format: 'png', width: 0, height: 0,
+  id: 1, root: 'a', dir: '', name: 'x', size: 0, mtime: '', format: 'png', width: 0, height: 0, rotation: 0,
   takenRaw: '', make: '', model: '', lens: '', fNumber: 0, exposureTime: 0, iso: 0, focalLength: 0,
   flash: null, gps: null, rating: 0, favorite: false, lastViewed: null, tags: [], previewState: 'done', exifError: '',
 };
